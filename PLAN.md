@@ -31,7 +31,8 @@ Konsolenfehler) und mit automatischen Tests der Simulation:
 | Ladebildschirm, Karte mit WASD und Pfeiltasten verschieben | läuft |
 | Kamera kehrt beim Verlassen eines Gebäudes an die gemerkte Stelle zurück | läuft |
 | Ausbau der Tischlerei: drei Stufen, neun Ausstattungen, 14 Waren, Baustelle mit Gerüst und Zimmerleuten | läuft |
-| Texturen, Ton, weitere Berufe, Konkurrenz | offen |
+| Warenwirtschaft: Lieferanten und Nachfrage der Stadt, Konkurrenz, Jahreszeiten, Marktereignisse, Preisverlauf | läuft |
+| Texturen, Ton, weitere Berufe, Konkurrenzfamilien | offen |
 
 ![Stadt am Vormittag](docs/stadt.jpg)
 ![Fluss am Abend](docs/fluss-abend.jpg)
@@ -42,6 +43,7 @@ Konsolenfehler) und mit automatischen Tests der Simulation:
 ![Fahrweg der Fuhre und Übersicht](docs/fahrweg.jpg)
 ![Die Werkstatt im Ausbau zur Tischlerei](docs/ausbau-geruest.jpg)
 ![Meisterschreinerei mit dem Reiter Ausbau](docs/ausbau.jpg)
+![Markt mit Preisverlauf, Angebot und Nachfrage](docs/markt.jpg)
 
 Was noch nicht gemessen ist: die Bildrate auf echter Hardware. Geprüft wurde
 mit einem Software-Renderer ohne Grafikkarte; auf der 4090 ist reichlich
@@ -96,12 +98,32 @@ Kirche, Stadttor, Brücke, Burg im Hintergrund.
 
 ### Markt
 
-Jede Ware hat einen Grundpreis und einen Bestand am Markt. Der Preis steigt
-bei Knappheit und fällt bei Überangebot; jedes verkaufte Stück drückt den
-Erlös für das nächste. Über den Tag wandert der Bestand zum üblichen Maß
-zurück (Bürger kaufen, Händler liefern), und jeden Morgen meldet der
-Marktbericht eine Ware, die knapp oder reichlich ist. Noch nicht umgesetzt:
-dass die sichtbaren Bürger selbst einkaufen.
+Jede Ware hat einen Grundpreis und einen Vorrat am Markt. Der Preis folgt
+dem Vorrat, gemessen an dem, was die Stadt gerade braucht; jedes verkaufte
+Stück drückt den Erlös für das nächste. Den Vorrat bewegen Warenströme
+(`src/sim/economy.ts`):
+
+- **Lieferanten** bringen über den Markttag Ware: Flößer von der Dahme
+  (Kiefernholz), Holzhauer der Köpenicker Heide (Eichenholz), Schmiede am
+  Kietz (Beschläge), Sägemühle an der Wuhle (Bretter, Bohlen), fahrende
+  Händler und als Konkurrent Meister Wolters Tischlerei. Sie passen ihre
+  Menge täglich an den Preis an (ein Viertel der Lücke je Tag) – lohnt es
+  sich nicht, ziehen sie sich zurück, und die Chronik meldet es.
+- **Nachfrage** der Bürger je Ware und Tag; bei hohem Preis kaufen sie
+  weniger. Waren, die außer dir kaum jemand fertigt (Lehnstuhl,
+  Kunstkästchen, Schrank, Chorgestühl), werden ohne dich teuer.
+- **Jahreszeiten:** Brennholz im Winter, zugefrorene Flüsse im
+  Januar/Februar, Holzeinschlag im Winter, Bauzeit im Sommer, Hochzeiten im
+  Herbst, Geschenke vor dem Christfest.
+- **Ereignisse** (zufällig, höchstens zwei zugleich, jedes frühestens nach
+  20 Tagen wieder): Hochwasser, Brand in der Vorstadt, Ratshochzeit,
+  Jahrmarkt, Händlerzüge, kranker Schmied, Auftrag der Burg an den
+  Konkurrenten, ein Kloster, das Chorgestühl sucht.
+
+Der Kurs jeder Ware wird zum Marktschluss in einen Verlauf von 30 Tagen
+geschrieben; der Marktbericht am Morgen nennt die stärksten Bewegungen.
+Noch nicht umgesetzt: dass die sichtbaren Bürger selbst einkaufen und dass
+Lieferungen in der Stadt zu sehen sind.
 
 ### Die vier Berufe
 
@@ -197,7 +219,7 @@ Noch zu bauen:
 | 2 | Wirtschaftskern: Waren, Rezepte, Markt mit Preisbildung, Tischler spielbar mit Gesinde und Karren, Stadtbewohner, Oberfläche, Spielstand | erledigt |
 | 3 | Steinmetz und Weber mit eigenen Werkstätten, Wahl des Berufs, Ausbau von Werkstatt und Lager | als Nächstes |
 | 4 | Dieb, Stadtwache, Strafen, Wächter | offen |
-| 5 | Konkurrenzfamilien, Ruf, Ereignisse (Markttag, Feuer, Hochwasser) | offen |
+| 5 | Konkurrenzfamilien, Ruf, Ereignisse über den Markt hinaus | offen |
 | 6 | Feinschliff: Texturen aus ComfyUI, restliche Modelle, Ton, Balance | offen, Texturen sobald der Rechner zu Hause erreichbar ist |
 
 ## 5. Entscheidungen

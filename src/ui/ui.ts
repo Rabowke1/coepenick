@@ -7,6 +7,7 @@
 // laufen über data-Attribute und werden mehrmals je Sekunde nachgetragen – so
 // verschwindet kein Knopf unter dem Mauszeiger.
 import { GOOD, GOODS, RECIPE, RECIPES, weightOf, type Amounts, type GoodId, type RecipeId } from '../sim/goods.ts';
+import * as economy from '../sim/economy.ts';
 import * as market from '../sim/market.ts';
 import {
   CART_CAPACITY, HIRE, MARKET_CLOSE, MARKET_OPEN, TICKS_PER_DAY, WORK_SHIFTS,
@@ -62,6 +63,23 @@ const number = (n: number) => Math.round(n).toLocaleString('de-DE');
 const duration = (hours: number) => `${Number.isInteger(hours) ? hours : `${Math.floor(hours)}½`} Std.`;
 const listing = (amounts: Amounts) =>
   GOODS.filter((g) => (amounts[g.id] ?? 0) > 0).map((g) => `${amounts[g.id]} ${g.name}`).join(', ');
+/** Menge je Tag, auf eine sinnvolle Stelle gerundet */
+const amount = (n: number) => (n >= 10 ? number(Math.round(n)) : n >= 1 ? n.toFixed(1).replace('.', ',') : n.toFixed(2).replace('.', ','));
+
+/** Verlaufslinie der Kurse als SVG; gestrichelt der Grundpreis. */
+function chart(values: number[], base: number, width: number, height: number): string {
+  const low = Math.min(base, ...values) * 0.92;
+  const high = Math.max(base, ...values) * 1.08;
+  const x = (i: number) => (values.length < 2 ? width : (i / (values.length - 1)) * (width - 3) + 1.5);
+  const y = (v: number) => height - 1.5 - ((v - low) / (high - low)) * (height - 3);
+  const points = values.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
+  const last = values[values.length - 1];
+  const tone = last > base * 1.12 ? 'hoch' : last < base * 0.88 ? 'tief' : '';
+  return `<svg class="verlauf ${tone}" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" aria-hidden="true">
+    <line x1="0" x2="${width}" y1="${y(base).toFixed(1)}" y2="${y(base).toFixed(1)}" class="grund"/>
+    ${values.length > 1 ? `<polyline points="${points}"/>` : ''}
+    <circle cx="${x(values.length - 1).toFixed(1)}" cy="${y(last).toFixed(1)}" r="2.2"/></svg>`;
+}
 const price = (cost: Cost) => [cost.money > 0 ? `${number(cost.money)} Gr.` : '', listing(cost.goods)].filter(Boolean).join(', ');
 
 export class Interface {
@@ -74,6 +92,8 @@ export class Interface {
   private panel: Place | null = null;
   private tab: Tab = 'auftraege';
   private plan = { sell: {} as Amounts, buy: {} as Amounts, daily: false };
+  /** im Marktfenster aufgeklappte Ware */
+  private good: GoodId | null = null;
   private structure = '';
   private logKey = '';
   private bound: { element: HTMLElement; kind: (typeof BINDINGS)[number]; key: string; last: Value | undefined }[] = [];
@@ -207,12 +227,16 @@ export class Interface {
       s.orders.map((o) => o.id).join(','),
       game.staff.map((a) => a.id).join(','),
       s.workshop.level, s.workshop.fittings.join(','), s.workshop.build ? `${s.workshop.build.kind}:${s.workshop.build.target}` : '',
+      // Marktfenster: Verlaufslinien und Marktgeschehen werden neu gezeichnet, wenn sich etwas bewegt
+      this.panel === 'markt'
+        ? [this.good, game.month, s.economy.events.map((e) => e.id).join(','), GOODS.map((g) => Math.round(this.mid(game, g.id) * 4)).join(',')].join(';')
+        : '',
     ].join('|');
     if (structure !== this.structure) {
       this.structure = structure;
       const scroll = this.window.querySelector('.blatt')?.scrollTop ?? 0;
       this.window.hidden = this.panel === null;
-      this.window.innerHTML = this.panel === 'tischlerei' ? this.workshop(game) : this.panel === 'markt' ? this.marketplace() : '';
+      this.window.innerHTML = this.panel === 'tischlerei' ? this.workshop(game) : this.panel === 'markt' ? this.marketplace(game) : '';
       const sheet = this.window.querySelector('.blatt');
       if (sheet) sheet.scrollTop = scroll;
       this.collect();
@@ -279,6 +303,7 @@ export class Interface {
         }
         break;
       case 'open': this.show(this.panel === arg ? null : (arg as Place)); break;
+      case 'ware': this.good = this.good === arg ? null : (arg as GoodId); break;
       case 'shop-show': this.show('tischlerei'); break;
       case 'cart-order': // Befehle für den Karren: Die Kamera bleibt, wo sie ist (etwa am fahrenden Karren)
         this.tab = 'karren';
@@ -427,14 +452,37 @@ export class Interface {
     v['m.open'] = game.marketOpen
       ? `Der Markt ist geöffnet, bis ${MARKET_CLOSE} Uhr.`
       : `Der Markt ruht. Die Stände öffnen um ${MARKET_OPEN} Uhr.`;
+    const eco = game.state.economy;
+    const month = game.month;
     for (const good of GOODS) {
-      const trend = market.trend(stock, good.id);
+      const trend = game.trend(good.id);
       v[`m.stock.${good.id}`] = Math.round(stock[good.id]);
-      v[`m.sell.${good.id}`] = market.sellPrice(stock, good.id);
-      v[`m.buy.${good.id}`] = market.buyPrice(stock, good.id);
+      v[`m.sell.${good.id}`] = game.sellPrice(good.id);
+      v[`m.buy.${good.id}`] = game.buyPrice(good.id);
       v[`m.trend.${good.id}`] = trend > 0 ? '▲ begehrt' : trend < 0 ? '▼ reichlich' : 'üblicher Preis';
       v[`m.tone.${good.id}`] = trend > 0 ? 'pfeil-hoch' : trend < 0 ? 'pfeil-runter' : '';
     }
+    const id = this.good;
+    if (id) {
+      const supply = economy.supplyOf(eco, id, month);
+      const demand = economy.demandOf(stock, eco, id, month);
+      v['m.d.supply'] = supply.total > 0.05 ? `etwa ${amount(supply.total)} Stück am Tag` : 'kaum etwas';
+      for (const { supplier, amount: n } of supply.from) v[`m.d.from.${supplier.id}`] = amount(n);
+      v['m.d.demand'] = `etwa ${amount(demand)} Stück am Tag`;
+      const y = eco.yesterday;
+      v['m.d.yesterday'] = y.made[id] + y.used[id] > 0
+        ? `Gestern kamen ${amount(y.made[id])} Stück auf den Markt, ${amount(y.used[id])} wurden gekauft.`
+        : 'Gestern wurde nichts gehandelt.';
+      const gap = demand - supply.total;
+      v['m.d.balance'] = Math.abs(gap) < Math.max(0.15, demand * 0.12)
+        ? 'Angebot und Nachfrage halten sich die Waage.'
+        : gap > 0 ? 'Die Stadt kauft mehr, als geliefert wird – der Preis zieht an, solange niemand nachliefert.'
+        : 'Es wird mehr geliefert, als die Stadt kauft – der Preis gibt nach.';
+    }
+  }
+
+  private mid(game: Game, id: GoodId): number {
+    return market.midPrice(game.state.market, id, game.reference(id));
   }
 
   private orderValues(game: Game, v: Record<string, Value>): void {
@@ -477,8 +525,9 @@ export class Interface {
       sell[good.id] = Math.min(sell[good.id] ?? 0, s.storage[good.id]);
       v[`p.sell.${good.id}`] = sell[good.id]!;
       v[`p.buy.${good.id}`] = buy[good.id] ?? 0;
-      v[`p.stock.${good.id}`] = `${s.storage[good.id]} im Lager · ${market.sellPrice(s.market, good.id)} Gr.`;
-      v[`p.cost.${good.id}`] = `${s.storage[good.id]} im Lager · ${market.buyPrice(s.market, good.id)} Gr.`;
+      const arrow = { 1: ' ▲', 0: '', '-1': ' ▼' }[game.trend(good.id)];
+      v[`p.stock.${good.id}`] = `${s.storage[good.id]} im Lager · ${game.sellPrice(good.id)} Gr.${arrow}`;
+      v[`p.cost.${good.id}`] = `${s.storage[good.id]} im Lager · ${game.buyPrice(good.id)} Gr.${arrow}`;
       v[`p.none.${good.id}`] = s.storage[good.id] === 0;
     }
     v['p.nothing'] = GOODS.some((g) => s.storage[g.id] > 0);
@@ -490,11 +539,7 @@ export class Interface {
     v['p.back.fill'] = (back / CART_CAPACITY) * 100;
 
     // Schätzung mit den Preisen von jetzt; jedes Stück drückt den Preis
-    const copy = { ...s.market };
-    let income = 0;
-    let cost = 0;
-    for (const good of GOODS) income += market.sell(copy, good.id, sell[good.id] ?? 0);
-    for (const good of GOODS) cost += market.buy(copy, good.id, buy[good.id] ?? 0, Infinity).cost;
+    const { income, cost } = game.quote(sell, buy);
     v['p.estimate'] = out + back === 0
       ? 'Wähle, was der Knecht zum Markt bringen und was er mitbringen soll.'
       : `Voraussichtlich ${number(income)} Gr. Erlös, ${number(cost)} Gr. für den Einkauf.`;
@@ -668,18 +713,50 @@ export class Interface {
       ${groups}`;
   }
 
-  private marketplace(): string {
-    const rows = GOODS.map((good) => `<li>${icon(good.id)}
+  private marketplace(game: Game): string {
+    const eco = game.state.economy;
+    const month = game.month;
+    const happening = economy.notes(eco, game.day, month).map((note) => `<li>${icon(note.days === null ? 'sonne' : 'glocke')}
+        <div class="text"><b>${note.text}</b>${note.days === null ? `<small>Jahreszeit · ${month}</small>` : `<small>noch ${note.days === 1 ? 'bis morgen' : `${note.days} Tage`}</small>`}</div></li>`).join('');
+    const rows = GOODS.map((good) => {
+      const open = this.good === good.id;
+      const line = [...eco.history[good.id], this.mid(game, good.id)];
+      return `<li class="ware${open ? ' offen' : ''}" data-do="ware" data-arg="${good.id}" title="Klicken für Angebot, Nachfrage und Verlauf">${icon(good.id)}
         <div class="text"><b>${good.name}</b><small data-t="m.trend.${good.id}" data-class="m.tone.${good.id}"></small></div>
+        ${chart(line, good.price, 64, 22)}
         <span class="wert" data-t="m.stock.${good.id}"></span>
         <span class="wert" data-t="m.sell.${good.id}"></span>
-        <span class="wert" data-t="m.buy.${good.id}"></span></li>`).join('');
+        <span class="wert" data-t="m.buy.${good.id}"></span></li>${open ? this.goodDetail(game, good.id, line) : ''}`;
+    }).join('');
     return this.frame('Markt', 'Preise in Groschen je Stück', `<div class="blatt">
       <p data-t="m.open"></p>
-      <ul class="liste">
-        <li class="kopfzeile"><div class="text">Ware</div><span class="wert">Vorrat</span><span class="wert">Erlös</span><span class="wert">Kauf</span></li>
+      ${happening ? `<h3>Marktgeschehen</h3><ul class="liste geschehen">${happening}</ul>` : ''}
+      <ul class="liste markt">
+        <li class="kopfzeile"><div class="text">Ware</div><span class="verlauf">${economy.HISTORY_DAYS} Tage</span><span class="wert">Vorrat</span><span class="wert">Erlös</span><span class="wert">Kauf</span></li>
         ${rows}</ul>
-      <p class="hinweis">Viel Ware drückt den Preis, Mangel treibt ihn. Mit jedem Stück, das dein Knecht verkauft, sinkt der Erlös für das nächste. Über den Tag gleicht der Markt sich wieder aus.</p>
+      <p class="hinweis">Lieferanten bringen Ware, die Bürger kaufen sie; der Preis folgt dem Vorrat. Jedes Stück, das dein Knecht verkauft, drückt den Erlös für das nächste – und wird es billig, liefern die anderen weniger. Jahreszeit und Stadtgeschehen verschieben Angebot und Nachfrage.</p>
       <p class="hinweis">Gehandelt wird über den Karren deiner Werkstatt.</p></div>`);
+  }
+
+  private goodDetail(game: Game, id: GoodId, line: number[]): string {
+    const eco = game.state.economy;
+    const supply = economy.supplyOf(eco, id, game.month);
+    const reasons = economy.reasons(eco, id, game.month);
+    const low = Math.min(...line);
+    const high = Math.max(...line);
+    const from = supply.from.length > 0
+      ? supply.from.map(({ supplier }) => `<li>${supplier.name[0].toUpperCase()}${supplier.name.slice(1)}: <span data-t="m.d.from.${supplier.id}"></span> am Tag</li>`).join('')
+      : '<li>Niemand sonst in der Stadt fertigt diese Ware.</li>';
+    return `<li class="detail"><div class="text">
+        <div class="grosser-verlauf">${chart(line, GOOD[id].price, 380, 70)}
+          <small>höchster Kurs ${number(Math.round(high))} Gr. · tiefster ${number(Math.round(low))} Gr. · gestrichelt: Grundpreis ${GOOD[id].price} Gr.</small></div>
+        <div class="spalten">
+          <div><b>Angebot</b><span data-t="m.d.supply"></span><ul>${from}</ul></div>
+          <div><b>Nachfrage</b><span data-t="m.d.demand"></span><ul><li>Es kaufen ${GOOD[id].buyers}.</li></ul></div>
+        </div>
+        <small data-t="m.d.yesterday"></small>
+        <small data-t="m.d.balance"></small>
+        ${reasons.map((r) => `<small class="grund">${r}</small>`).join('')}
+      </div></li>`;
   }
 }

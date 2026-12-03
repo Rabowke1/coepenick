@@ -10,6 +10,7 @@ einen MCP-Server. Plan und Stand: [PLAN.md](PLAN.md).
 ![Fluss am Abend](docs/fluss-abend.jpg)
 ![Die Werkstatt im Ausbau zur Tischlerei](docs/ausbau-geruest.jpg)
 ![Meisterschreinerei mit dem Reiter Ausbau](docs/ausbau.jpg)
+![Markt mit Preisverlauf, Angebot und Nachfrage](docs/markt.jpg)
 
 ## Voraussetzungen
 
@@ -57,6 +58,18 @@ fliegt sie dorthin zurück, wo sie vorher stand.
   und schicke ihn los. Er fährt nur bei Tag. Solange eine Fuhre läuft, liegt
   ihr Fahrweg als gestricheltes Band auf der Karte, über dem Karren hängt ein
   Schild mit dem Stand der Fahrt.
+- **Markt:** Die Preise entstehen aus Angebot und Nachfrage. Lieferanten der
+  Stadt (Flößer, Holzhauer, Schmiede, Sägemühle, fahrende Händler und die
+  Konkurrenz, Meister Wolters Tischlerei) bringen täglich Ware, die Bürger
+  kaufen sie – teure Ware zögerlicher. Wer liefert, richtet sich mit einigen
+  Tagen Verzug nach dem Preis: Überschwemmst du den Markt mit Schemeln, zieht
+  sich Meister Wolter zurück; ist etwas knapp, liefern die anderen mehr.
+  Jahreszeiten (Brennholz im Winter, Bauzeit im Sommer, Hochzeiten im Herbst)
+  und Ereignisse (Hochwasser, Brand, Ratshochzeit, Jahrmarkt, Händlerzüge,
+  ein Kloster, das Chorgestühl sucht) verschieben beides. Das Marktfenster
+  zeigt das Marktgeschehen und für jede Ware den Kurs der letzten 30 Tage; ein
+  Klick auf die Ware zeigt, wer liefert, wer kauft und was gestern gehandelt
+  wurde. Neuigkeiten und ein Marktbericht stehen jeden Morgen in der Chronik.
 - **Übersicht** (links oben): Zustand der Werkstatt und des Karrens mit
   Ladung und Fortschritt. Das Auge heftet die Kamera an den Karren.
 - **Zeit:** Leertaste hält an, `1`, `2`, `3` wählen die Geschwindigkeit. Nachts

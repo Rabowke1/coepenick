@@ -243,6 +243,36 @@ canvas { display: block; }
 .rezept.gesperrt:hover { background: rgba(43, 29, 18, 0.1); border-color: rgba(43, 29, 18, 0.6); }
 .rezept .schloss { color: var(--rot); font-style: italic; }
 
+/* ---------------------------------------------------------- Markt */
+.markt .verlauf { flex: none; }
+.markt .kopfzeile .verlauf { width: 64px; text-align: center; }
+.markt li.ware { cursor: pointer; }
+.markt li.ware:hover b, .markt li.ware.offen b { color: var(--rot); }
+.markt li.ware.offen { background: rgba(138, 42, 28, 0.07); }
+svg.verlauf { overflow: visible; }
+svg.verlauf polyline { fill: none; stroke: var(--tinte); stroke-width: 1.4; stroke-linejoin: round; stroke-linecap: round; }
+svg.verlauf line.grund { stroke: rgba(43, 29, 18, 0.4); stroke-width: 1; stroke-dasharray: 3 3; }
+svg.verlauf circle { fill: var(--tinte); }
+svg.verlauf.hoch polyline, svg.verlauf.hoch circle { stroke: var(--gruen); }
+svg.verlauf.hoch circle { fill: var(--gruen); }
+svg.verlauf.tief polyline { stroke: var(--rot); }
+svg.verlauf.tief circle { fill: var(--rot); }
+.markt li.detail { display: block; padding: 6px 4px 9px 34px; background: rgba(138, 42, 28, 0.05); }
+.markt li.detail .text { gap: 4px; }
+.markt li.detail small { font-size: 14px; }
+.markt li.detail small.grund { color: var(--rot); font-style: italic; }
+.grosser-verlauf { display: flex; flex-direction: column; gap: 2px; margin-bottom: 4px; }
+.grosser-verlauf svg { width: 100%; height: auto; }
+.grosser-verlauf small { font-size: 12px !important; color: var(--tinte-blass); }
+.spalten { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; font-size: 15px; }
+.spalten > div { display: flex; flex-direction: column; line-height: 1.2; }
+.spalten > div > span { font-size: 14px; }
+.spalten ul { margin-top: 2px !important; font-size: 13px; color: var(--tinte-blass); line-height: 1.25; }
+.geschehen > li { min-height: 0; padding: 4px 0; }
+.geschehen .bild { width: 20px; height: 20px; }
+.geschehen .text b { font-size: 15px !important; }
+.chronik li.markt { color: #2f4f6b; }
+
 /* ---------------------------------------------------------- Ausbau */
 .stufen { display: flex; align-items: stretch; gap: 0; margin-bottom: 4px; }
 .stufen .kette { flex: 0 0 14px; align-self: center; height: 2px; background: rgba(43, 29, 18, 0.35); }

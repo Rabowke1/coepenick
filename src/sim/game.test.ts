@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { createLayout } from '../world/layout.js';
 import { GOOD, GOODS } from './goods.ts';
+import * as economy from './economy.ts';
 import * as market from './market.ts';
 import { DOOR } from './nav.ts';
-import { CART_CAPACITY, Game, TICKS_PER_DAY, TICKS_PER_HOUR, dateOf, isWorkTime } from './game.ts';
+import { CART_CAPACITY, Game, TICKS_PER_DAY, TICKS_PER_HOUR, dateOf, isWorkTime, monthOf } from './game.ts';
+import type { Stock } from './goods.ts';
 
 const world = createLayout();
 const run = (game: Game, hours: number) => {
@@ -11,6 +13,11 @@ const run = (game: Game, hours: number) => {
 };
 const runUntil = (game: Game, hour: number) => {
   do game.tick(); while (Math.abs(game.hours - hour) > 1e-9);
+};
+/** ein Markttag ohne Zufall: Lieferungen, Käufe, Marktschluss */
+const marketDay = (stock: Stock, eco: economy.EconomyState, month: string) => {
+  for (let h = 0; h < economy.MARKET_HOURS; h++) economy.marketHour(stock, eco, month);
+  return economy.marketClose(stock, eco, month);
 };
 
 describe('Markt', () => {
@@ -20,15 +27,17 @@ describe('Markt', () => {
     expect(market.buyPrice(stock, 'tisch')).toBe(Math.round(GOOD.tisch.price * 1.1));
   });
 
-  it('drückt den Preis mit jedem verkauften Stück und erholt sich wieder', () => {
+  it('drückt den Preis mit jedem verkauften Stück und erholt sich über die Tage', () => {
     const stock = market.initialMarket();
+    const eco = economy.initialEconomy();
     const first = market.sellPrice(stock, 'schemel');
     const income = market.sell(stock, 'schemel', 10);
     expect(income).toBeLessThan(first * 10);
     const low = market.midPrice(stock, 'schemel');
-    for (let i = 0; i < 40; i++) market.drift(stock);
+    for (let day = 0; day < 12; day++) marketDay(stock, eco, 'Mai');
     expect(market.midPrice(stock, 'schemel')).toBeGreaterThan(low);
-    expect(market.midPrice(stock, 'schemel')).toBeCloseTo(GOOD.schemel.price, 0);
+    expect(market.midPrice(stock, 'schemel') / GOOD.schemel.price).toBeGreaterThan(0.85);
+    expect(eco.history.schemel).toHaveLength(12);
   });
 
   it('kauft nur, solange Geld und Ware reichen', () => {
@@ -36,6 +45,74 @@ describe('Markt', () => {
     expect(market.buy(stock, 'eichenholz', 5, 20).bought).toBe(1);
     stock.eichenholz = 2;
     expect(market.buy(stock, 'eichenholz', 5, 10000).bought).toBe(2);
+  });
+});
+
+describe('Warenwirtschaft', () => {
+  it('kennt die Monate des Spieljahrs', () => {
+    expect(monthOf(0)).toBe('Mai');
+    expect(monthOf(31)).toBe('Juni');
+    expect(monthOf(245)).toBe('Januar');
+    expect(monthOf(365)).toBe('Mai');
+  });
+
+  it('lässt den Wettbewerber zurückweichen, wenn du den Markt überschwemmst', () => {
+    const stock = market.initialMarket();
+    const eco = economy.initialEconomy();
+    const news: string[] = [];
+    for (let day = 0; day < 20; day++) {
+      market.sell(stock, 'schemel', 15);
+      news.push(...marketDay(stock, eco, 'Mai'));
+    }
+    expect(eco.rates.wolter.schemel!).toBeLessThan(economy.SUPPLIER.wolter.goods.schemel! * 0.6);
+    expect(news.join(' ')).toMatch(/Meister Wolters Tischlerei bringt kaum noch Schemel/);
+    expect(market.midPrice(stock, 'schemel')).toBeLessThan(GOOD.schemel.price * 0.8);
+  });
+
+  it('macht Brennholz im Winter teurer', () => {
+    const eco = economy.initialEconomy();
+    expect(economy.reference(eco, 'kiefernholz', 'Dezember')).toBeGreaterThan(economy.reference(eco, 'kiefernholz', 'Mai'));
+    expect(economy.supplyOf(eco, 'kiefernholz', 'Januar').total).toBeLessThan(economy.supplyOf(eco, 'kiefernholz', 'Mai').total);
+    expect(economy.notes(eco, 0, 'Dezember').map((n) => n.text).join(' ')).toMatch(/Brennholz/);
+  });
+
+  it('lässt Ereignisse wirken und wieder enden', () => {
+    const stock = market.initialMarket();
+    const eco = economy.initialEconomy();
+    const normal = economy.supplyOf(eco, 'kiefernholz', 'Mai').total;
+    eco.events.push({ id: 'hochwasser', until: 3 });
+    expect(economy.supplyOf(eco, 'kiefernholz', 'Mai').total).toBeLessThan(normal * 0.3);
+    expect(economy.reasons(eco, 'kiefernholz', 'Mai').join(' ')).toMatch(/Hochwasser/);
+    for (let day = 0; day < 3; day++) marketDay(stock, eco, 'Mai');
+    expect(market.midPrice(stock, 'kiefernholz')).toBeGreaterThan(GOOD.kiefernholz.price * 1.3);
+    expect(economy.marketMorning(stock, eco, 3, 'Mai', () => 0.99)).toEqual(['Das Hochwasser ist abgeflossen, die Flößer kommen wieder.']);
+    expect(eco.events).toHaveLength(0);
+  });
+
+  it('bringt mit einem Händlerzug sofort Ware auf den Markt', () => {
+    const stock = market.initialMarket();
+    const eco = economy.initialEconomy();
+    for (const event of economy.EVENTS) if (event.id !== 'eisenhaendler') eco.last[event.id] = 0;
+    const before = stock.eisenbeschlag;
+    expect(economy.marketMorning(stock, eco, 5, 'Mai', () => 0)[0]).toMatch(/Eisenwaren/);
+    expect(stock.eisenbeschlag).toBe(before + 24);
+    expect(eco.events).toHaveLength(0);
+  });
+
+  it('führt im Spiel einen Preisverlauf und übernimmt Spielstände der Fassung 2', () => {
+    const game = Game.create(world);
+    run(game, 3 * 24);
+    expect(game.state.economy.history.bretter).toHaveLength(3);
+    expect(game.sellPrice('tisch')).toBeGreaterThan(0);
+
+    const old = JSON.parse(game.serialize());
+    old.version = 2;
+    delete old.economy;
+    const loaded = Game.load(world, JSON.stringify(old))!;
+    expect(loaded).not.toBeNull();
+    expect(loaded.state.economy.history.bretter).toHaveLength(0);
+    run(loaded, 24);
+    expect(loaded.state.economy.history.bretter).toHaveLength(1);
   });
 });
 

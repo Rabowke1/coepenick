@@ -5,6 +5,7 @@ import {
   GOOD, GOODS, RECIPE, emptyStock, weightOf,
   type Amounts, type GoodId, type RecipeId, type Stock,
 } from './goods.ts';
+import * as economy from './economy.ts';
 import * as market from './market.ts';
 import { DOOR, MARKET, Nav, SLOTS, type WorldInput } from './nav.ts';
 import { FITTING, FITTINGS, ROMAN, STAGES, type Cost, type FittingId } from './workshop.ts';
@@ -28,7 +29,7 @@ const KNECHT_WAGE = 8;
 export const CART_HITCH = 1.9;
 const LOAD_TICKS = TICKS_PER_HOUR / 3;
 const TRADE_TICKS = TICKS_PER_HOUR / 2;
-const SAVE_VERSION = 2;
+const SAVE_VERSION = 3;
 
 const MEN = ['Hinrich', 'Tile', 'Clawes', 'Mertin', 'Jacob', 'Bartold', 'Kersten', 'Wilke', 'Arnd', 'Heyne', 'Lorenz', 'Peter'];
 
@@ -90,7 +91,7 @@ export interface WorkshopState {
   build: Build | null;
 }
 
-export type Tone = 'gut' | 'schlecht' | 'neutral';
+export type Tone = 'gut' | 'schlecht' | 'neutral' | 'markt';
 export interface LogEntry { tick: number; text: string; tone: Tone }
 
 export interface GameState {
@@ -103,6 +104,8 @@ export interface GameState {
   money: number;
   storage: Stock;
   market: Stock;
+  /** Warenwirtschaft der Stadt: Lieferanten, Ereignisse, Preisverlauf */
+  economy: economy.EconomyState;
   orders: Order[];
   agents: Agent[];
   cart: { heading: number; attached: boolean; loaded: boolean };
@@ -120,6 +123,17 @@ const MONTHS: [string, number][] = [
   ['Mai', 31], ['Juni', 30], ['Juli', 31], ['August', 31], ['September', 30], ['Oktober', 31],
   ['November', 30], ['Dezember', 31], ['Januar', 31], ['Februar', 28], ['März', 31], ['April', 30],
 ];
+
+/** Monatsname zum Tageszähler; Tag 0 ist der 1. Mai 1400. */
+export function monthOf(day: number): string {
+  const total = MONTHS.reduce((sum, [, length]) => sum + length, 0);
+  day %= total;
+  for (const [name, length] of MONTHS) {
+    if (day < length) return name;
+    day -= length;
+  }
+  return MONTHS[0][0];
+}
 
 /** Kalendertag zum Zähler; Tag 0 ist der 1. Mai 1400. */
 export function dateOf(day: number): string {
@@ -201,6 +215,7 @@ export class Game {
       money: 300,
       storage: { ...emptyStock(), kiefernholz: 6, bretter: 8 },
       market: market.initialMarket(),
+      economy: economy.initialEconomy(),
       orders: [],
       agents: [],
       cart: { heading: -Math.PI / 2, attached: false, loaded: false },
@@ -227,6 +242,11 @@ export class Game {
   static load(world: WorldInput, json: string): Game | null {
     try {
       const state = JSON.parse(json) as GameState;
+      // Fassung 2 kannte noch keine Warenwirtschaft: der Markt beginnt dann mit dem heutigen Vorrat neu
+      if (state.version === 2) {
+        state.economy = economy.initialEconomy();
+        state.version = SAVE_VERSION;
+      }
       const game = new Game(world, state, 0);
       if (state.version !== SAVE_VERSION || state.nodes !== game.nav.x.length || !Array.isArray(state.agents)) return null;
       return game;
@@ -249,6 +269,40 @@ export class Game {
 
   get marketOpen(): boolean {
     return this.hours >= MARKET_OPEN && this.hours < MARKET_CLOSE;
+  }
+
+  get month(): string {
+    return monthOf(this.day);
+  }
+
+  /** Vorrat am Markt, bei dem für die Ware gerade der Grundpreis gilt */
+  reference(id: GoodId): number {
+    return economy.reference(this.state.economy, id, this.month);
+  }
+
+  /** Was der Markt gerade für ein Stück zahlt */
+  sellPrice(id: GoodId): number {
+    return market.sellPrice(this.state.market, id, this.reference(id));
+  }
+
+  /** Was ein Stück am Markt gerade kostet */
+  buyPrice(id: GoodId): number {
+    return market.buyPrice(this.state.market, id, this.reference(id));
+  }
+
+  /** Preisstand gegenüber dem Grundpreis: -1 billig, 0 üblich, 1 teuer */
+  trend(id: GoodId): -1 | 0 | 1 {
+    return market.trend(this.state.market, id, this.reference(id));
+  }
+
+  /** Erlös und Kosten einer geplanten Fuhre zu den heutigen Preisen, ohne etwas zu ändern */
+  quote(sell: Amounts, buy: Amounts): { income: number; cost: number } {
+    const copy = { ...this.state.market };
+    let income = 0;
+    let cost = 0;
+    for (const good of GOODS) income += market.sell(copy, good.id, sell[good.id] ?? 0, this.reference(good.id));
+    for (const good of GOODS) cost += market.buy(copy, good.id, buy[good.id] ?? 0, Infinity, this.reference(good.id)).cost;
+    return { income, cost };
   }
 
   get storageWeight(): number {
@@ -653,8 +707,13 @@ export class Game {
 
   private hourly(hour: number): void {
     const s = this.state;
-    if (hour > MARKET_OPEN && hour <= MARKET_CLOSE) market.drift(s.market);
-    if (hour === MARKET_OPEN) this.marketNews();
+    if (hour > MARKET_OPEN && hour <= MARKET_CLOSE) economy.marketHour(s.market, s.economy, this.month);
+    if (hour === MARKET_OPEN) {
+      const report = economy.report(s.economy);
+      if (report) this.log(report, 'markt');
+      for (const text of economy.marketMorning(s.market, s.economy, this.day, this.month, () => this.random())) this.log(text, 'markt');
+    }
+    if (hour === MARKET_CLOSE) for (const text of economy.marketClose(s.market, s.economy, this.month)) this.log(text, 'markt');
     if (hour === 7 && s.daily && !s.trip) {
       const sell: Amounts = {};
       for (const good of GOODS) sell[good.id] = Math.min(s.daily.sell[good.id] ?? 0, s.storage[good.id]);
@@ -673,18 +732,6 @@ export class Game {
         result >= 0 ? 'gut' : 'schlecht',
       );
       s.balance = { income: 0, expenses: 0 };
-    }
-  }
-
-  private marketNews(): void {
-    const s = this.state;
-    const good = GOODS[Math.floor(this.random() * GOODS.length)];
-    if (this.random() < 0.5) {
-      s.market[good.id] *= 0.55;
-      this.log(`Marktbericht: ${good.name} ist heute knapp.`, 'neutral');
-    } else {
-      s.market[good.id] += good.target * 0.7;
-      this.log(`Marktbericht: ${good.name} ist heute reichlich zu haben.`, 'neutral');
     }
   }
 
@@ -975,7 +1022,7 @@ export class Game {
     for (const good of GOODS) {
       const count = trip.cargo[good.id];
       if (count === 0) continue;
-      income += market.sell(s.market, good.id, count);
+      income += market.sell(s.market, good.id, count, this.reference(good.id));
       sold[good.id] = count;
       trip.cargo[good.id] = 0;
     }
@@ -988,7 +1035,7 @@ export class Game {
     for (const good of GOODS) {
       const wanted = trip.buy[good.id] ?? 0;
       if (wanted === 0) continue;
-      const result = market.buy(s.market, good.id, wanted, s.money - cost);
+      const result = market.buy(s.market, good.id, wanted, s.money - cost, this.reference(good.id));
       cost += result.cost;
       trip.cargo[good.id] += result.bought;
       if (result.bought > 0) bought[good.id] = result.bought;
