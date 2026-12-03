@@ -116,7 +116,7 @@ const lerpAngle = (from, to, t) => from + Math.atan2(Math.sin(to - from), Math.c
 export async function createAgents(scene) {
   const loader = new GLTFLoader();
   const [man, woman, cartModel] = await Promise.all(
-    ['figures/mann', 'figures/frau', 'props/karren'].map((name) => loader.loadAsync(`/models/${name}.glb`)),
+    ['figures/mann', 'figures/frau', 'props/karren'].map((name) => loader.loadAsync(`${import.meta.env.BASE_URL}models/${name}.glb`)),
   );
   const time = { value: 0 };
   const crowds = [createCrowd(scene, man, time, 0.62), createCrowd(scene, woman, time, 0.22)];

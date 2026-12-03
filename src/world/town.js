@@ -252,7 +252,7 @@ function createBirds(flocks) {
 
 export async function createTown(scene) {
   const loader = new GLTFLoader();
-  const loaded = await Promise.all(MODELS.map((name) => loader.loadAsync(`/models/${name}.glb`)));
+  const loaded = await Promise.all(MODELS.map((name) => loader.loadAsync(`${import.meta.env.BASE_URL}models/${name}.glb`)));
   const models = Object.fromEntries(MODELS.map((name, i) => [name.split('/')[1], loaded[i]]));
   const layout = createLayout();
   const ground = TOWN_HEIGHT - 0.05;
