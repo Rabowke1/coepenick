@@ -26,6 +26,9 @@ Konsolenfehler) und mit automatischen Tests der Simulation:
 | Wirtschaft des Tischlers: Aufträge, Lager, Gesinde, Markt mit Preisbildung | läuft |
 | Karren, der auf Befehl Ware zum Markt fährt, verkauft und einkauft | läuft |
 | Oberfläche in Holz und Pergament, Spielstand im Browser | läuft |
+| Übersicht für Werkstatt und Fuhrwerk, Fahrweg der Fuhre auf der Karte, Kamera folgt dem Karren | läuft |
+| Warnzeichen an stillstehenden Werkstätten; Gesinde steht nur mit Arbeit vor dem Haus | läuft |
+| Ladebildschirm, Karte mit WASD und Pfeiltasten verschieben | läuft |
 | Texturen, Ton, weitere Berufe, Konkurrenz | offen |
 
 ![Stadt am Vormittag](docs/stadt.jpg)
@@ -34,6 +37,7 @@ Konsolenfehler) und mit automatischen Tests der Simulation:
 ![Tischlerei](docs/tischlerei.jpg)
 ![Oberfläche mit Auftragsbuch](docs/oberflaeche.jpg)
 ![Der Knecht bringt Ware zum Markt](docs/karrenfahrt.jpg)
+![Fahrweg der Fuhre und Übersicht](docs/fahrweg.jpg)
 
 Was noch nicht gemessen ist: die Bildrate auf echter Hardware. Geprüft wurde
 mit einem Software-Renderer ohne Grafikkarte; auf der 4090 ist reichlich

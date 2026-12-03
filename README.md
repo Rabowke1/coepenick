@@ -6,6 +6,7 @@ einen MCP-Server. Plan und Stand: [PLAN.md](PLAN.md).
 
 ![Oberfläche mit Auftragsbuch](docs/oberflaeche.jpg)
 ![Der Knecht bringt Ware zum Markt](docs/karrenfahrt.jpg)
+![Fahrweg der Fuhre und Übersicht](docs/fahrweg.jpg)
 ![Fluss am Abend](docs/fluss-abend.jpg)
 
 ## Voraussetzungen
@@ -33,12 +34,20 @@ Du führst die Tischlerei an der Langen Gasse. Ein Klick auf die Werkstatt oder
 den Markt (oder das Schild darüber) öffnet das Fenster dazu.
 
 - **Aufträge:** Das Gesinde arbeitet das Auftragsbuch von oben nach unten ab.
+  Vor das Haus tritt nur, wer ein Stück in Arbeit hat. Steht die Werkstatt
+  still (kein Auftrag, kein Material, Lager voll), zeigen das Schild über dem
+  Haus und die Übersicht ein rotes Siegel mit Ausrufezeichen samt Grund.
 - **Lager, Gesinde:** Bestände, Leute einstellen und entlassen.
 - **Karren:** Lege fest, was der Knecht zum Markt bringt und was er einkauft,
-  und schicke ihn los. Er fährt nur bei Tag.
+  und schicke ihn los. Er fährt nur bei Tag. Solange eine Fuhre läuft, liegt
+  ihr Fahrweg als gestricheltes Band auf der Karte, über dem Karren hängt ein
+  Schild mit dem Stand der Fahrt.
+- **Übersicht** (links oben): Zustand der Werkstatt und des Karrens mit
+  Ladung und Fortschritt. Das Auge heftet die Kamera an den Karren.
 - **Zeit:** Leertaste hält an, `1`, `2`, `3` wählen die Geschwindigkeit. Nachts
   ruht die Werkstatt, der Markt hat von 6 bis 19 Uhr geöffnet.
-- **Kamera:** linke Maustaste dreht, rechte schiebt, Mausrad zoomt.
+- **Kamera:** `W` `A` `S` `D` oder die Pfeiltasten schieben die Karte
+  (Umschalt: schneller). Linke Maustaste dreht, rechte schiebt, Mausrad zoomt.
 
 Der Spielstand liegt im Browser und wird zu jeder vollen Spielstunde
 gesichert. Über die Adresszeile:
@@ -63,7 +72,8 @@ npm run typecheck
 ```
 
 Die Tests lassen die Simulation ohne Browser laufen: Marktpreise, Wegenetz,
-Arbeitszeiten, Karrenfahrten, Spielstand.
+Arbeitszeiten, Stillstand der Werkstatt, Karrenfahrten mit Fahrweg,
+Spielstand.
 
 ## Assets bauen
 

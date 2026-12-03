@@ -10,17 +10,33 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { Game, TICKS_PER_DAY, TICKS_PER_HOUR } from './sim/game.ts';
 import { Interface } from './ui/ui.ts';
 import { createAgents } from './world/agents.js';
+import { createRouteOverlay } from './world/routes.js';
 import { DayNight } from './world/sky.js';
 import { createTerrain, TOWN_HEIGHT } from './world/terrain.js';
 import { createTown } from './world/town.js';
 import { River } from './world/water.js';
 
+// Maus: Kamera drehen (links), schieben (rechts), zoomen (Rad) · WASD oder Pfeiltasten: Karte bewegen (Umschalt: schnell)
 // Adresszeile: ?zeit=19.5 (neues Spiel, vorgespult bis zu dieser Uhrzeit, ohne Spielstand)
 //              ?tempo=0|1|3|10 (Geschwindigkeit, 0 = Pause) · ?neu (Spielstand verwerfen)
 //              ?blick=markt|tischlerei|fluss|nordufer|stadt · ?q=niedrig (halbe Schattenkarte, Pixelverhältnis 1)
 const params = new URLSearchParams(location.search);
 const lowQuality = params.get('q') === 'niedrig';
 const pixelRatio = lowQuality ? 1 : Math.min(window.devicePixelRatio, 2);
+
+// Ladebildschirm (steht fertig in index.html): Fortschritt 0..1 und eine Zeile Text
+const loader = document.getElementById('lader');
+function loading(share, text) {
+  if (!loader) return;
+  const bar = loader.querySelector('#lader-stand');
+  bar.style.width = `${Math.round(Math.max(share, parseFloat(bar.style.width) / 100 || 0) * 100)}%`;
+  if (text) loader.querySelector('#lader-text').textContent = text;
+}
+loading(0.08, 'Das Land wird vermessen …');
+// Modelle zählen: Jede geladene Datei rückt den Balken ein Stück weiter
+THREE.DefaultLoadingManager.onProgress = (_url, loaded, total) => {
+  loading(0.1 + 0.72 * (loaded / Math.max(total, 18)), 'Häuser, Stände und Gesinde werden gezimmert …');
+};
 
 const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
 renderer.setPixelRatio(pixelRatio);
@@ -117,6 +133,8 @@ let game = null;
 let agents = null;
 let ui = null;
 let savedHour = -1;
+let framesReady = 0; // gezeichnete Bilder mit fertiger Stadt, danach fällt der Ladebildschirm
+const routes = createRouteOverlay(scene);
 
 function save() {
   if (!persistent || !game) return;
@@ -142,11 +160,78 @@ function startGame(fresh) {
 const FOCUS = { tischlerei: [[67, 15, 25], [49, 2.5, -1]], markt: [[36, 25, 42], [9, 1.6, 2]] };
 let flight = null;
 function focus(place) {
+  following = false;
   const [to, at] = FOCUS[place];
   flight = {
     t: 0, fromEye: camera.position.clone(), fromTarget: controls.target.clone(),
     eye: new THREE.Vector3(...to), target: new THREE.Vector3(...at),
   };
+}
+
+// Kamera am Karren: Das Ziel wandert mit, drehen und zoomen bleibt frei
+let following = false;
+let followZoom = false; // beim Anheften einmal näher heranrücken
+const shift = new THREE.Vector3();
+function follow(on) {
+  following = on;
+  followZoom = on && camera.position.distanceTo(controls.target) > 60;
+  if (on) flight = null;
+}
+function followCart(dt) {
+  if (!following || !agents) return;
+  shift.copy(agents.cartPosition).setY(agents.cartPosition.y + 1.2).sub(controls.target).multiplyScalar(Math.min(1, dt * 4));
+  controls.target.add(shift);
+  camera.position.add(shift);
+  if (!followZoom) return;
+  shift.subVectors(camera.position, controls.target);
+  const distance = shift.length();
+  if (distance < 46) followZoom = false;
+  else camera.position.copy(controls.target).addScaledVector(shift, Math.max(45, distance * (1 - Math.min(1, dt * 2.5))) / distance);
+}
+renderer.domElement.addEventListener('wheel', () => { followZoom = false; }, { passive: true });
+
+// Karte mit WASD oder den Pfeiltasten verschieben; Umschalt beschleunigt
+const PAN_KEYS = {
+  KeyW: [0, 1], ArrowUp: [0, 1], KeyS: [0, -1], ArrowDown: [0, -1],
+  KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0],
+};
+const PAN_LIMIT = { x: 330, zMin: -300, zMax: 240 };
+const held = new Set();
+let hurry = false;
+window.addEventListener('keydown', (event) => {
+  hurry = event.shiftKey;
+  if (!(event.code in PAN_KEYS) || event.ctrlKey || event.metaKey || event.altKey) return;
+  if (event.target instanceof HTMLInputElement && event.target.type !== 'checkbox') return;
+  event.preventDefault();
+  held.add(event.code);
+});
+window.addEventListener('keyup', (event) => {
+  hurry = event.shiftKey;
+  held.delete(event.code);
+});
+window.addEventListener('blur', () => held.clear());
+const sideways = new THREE.Vector3();
+const ahead = new THREE.Vector3();
+function panByKeys(dt) {
+  let right = 0;
+  let forward = 0;
+  for (const code of held) {
+    right += PAN_KEYS[code][0];
+    forward += PAN_KEYS[code][1];
+  }
+  if (right === 0 && forward === 0) return;
+  flight = null;
+  following = false;
+  // Die Querachse der Kamera liegt immer waagerecht; „vorwärts" steht senkrecht dazu auf dem Boden
+  sideways.setFromMatrixColumn(camera.matrixWorld, 0).setY(0).normalize();
+  ahead.set(sideways.z, 0, -sideways.x);
+  const speed = (10 + camera.position.distanceTo(controls.target) * 0.8) * (hurry ? 2.5 : 1);
+  shift.set(0, 0, 0).addScaledVector(sideways, right).addScaledVector(ahead, forward).normalize().multiplyScalar(speed * dt);
+  const x = THREE.MathUtils.clamp(controls.target.x + shift.x, -PAN_LIMIT.x, PAN_LIMIT.x);
+  const z = THREE.MathUtils.clamp(controls.target.z + shift.z, PAN_LIMIT.zMin, PAN_LIMIT.zMax);
+  shift.set(x - controls.target.x, 0, z - controls.target.z);
+  controls.target.add(shift);
+  camera.position.add(shift);
 }
 
 // Klick auf Werkstatt oder Markt öffnet das Fenster; das Rathaus verdeckt nur
@@ -172,6 +257,7 @@ function pick(event) {
 let pressed = null;
 renderer.domElement.addEventListener('pointerdown', (event) => {
   flight = null;
+  if (event.button !== 0 || event.shiftKey || event.ctrlKey || event.metaKey) following = false; // Karte von Hand geschoben
   pressed = event.button === 0 ? [event.clientX, event.clientY] : null;
 });
 renderer.domElement.addEventListener('pointerup', (event) => {
@@ -183,18 +269,21 @@ renderer.domElement.addEventListener('pointermove', (event) => {
   if (event.buttons === 0) renderer.domElement.style.cursor = pick(event) ? 'pointer' : '';
 });
 
-// Schilder über den Gebäuden
+// Schilder über den Gebäuden und über dem Karren, solange er einen Befehl hat
 const signs = [];
+const cartSign = new THREE.Vector3();
 const projected = new THREE.Vector3();
 function placeSigns() {
+  cartSign.copy(agents.cartPosition).setY(agents.cartPosition.y + 2.9);
   for (const sign of signs) {
     projected.copy(sign.position).project(camera);
-    const visible = projected.z < 1 && Math.abs(projected.x) < 1.05 && Math.abs(projected.y) < 1.05;
-    ui.anchor(sign.place, (projected.x * 0.5 + 0.5) * window.innerWidth, (-projected.y * 0.5 + 0.5) * window.innerHeight, visible);
+    const visible = (sign.shown?.() ?? true) && projected.z < 1 && Math.abs(projected.x) < 1.05 && Math.abs(projected.y) < 1.05;
+    ui.anchor(sign.key, (projected.x * 0.5 + 0.5) * window.innerWidth, (-projected.y * 0.5 + 0.5) * window.innerHeight, visible);
   }
 }
 
 Promise.all([createTown(scene), createAgents(scene)]).then(([createdTown, createdAgents]) => {
+  loading(0.86, 'Die Gassen füllen sich …');
   town = createdTown;
   agents = createdAgents;
   resize();
@@ -209,8 +298,9 @@ Promise.all([createTown(scene), createAgents(scene)]).then(([createdTown, create
   for (const stall of layout.stalls) block('markt', stall.x, stall.z, 4, 3, TOWN_HEIGHT, TOWN_HEIGHT + 2.8);
   block(null, layout.rathaus.x, layout.rathaus.z, layout.rathaus.w, layout.rathaus.d, TOWN_HEIGHT, TOWN_HEIGHT + 14);
   signs.push(
-    { place: 'tischlerei', position: new THREE.Vector3(workshop.x - 2, TOWN_HEIGHT + 10.5, workshop.z) },
-    { place: 'markt', position: new THREE.Vector3(layout.stalls[1].x + 2.5, TOWN_HEIGHT + 4.2, layout.market.z - 7) },
+    { key: 'tischlerei', position: new THREE.Vector3(workshop.x - 2, TOWN_HEIGHT + 10.5, workshop.z) },
+    { key: 'markt', position: new THREE.Vector3(layout.stalls[1].x + 2.5, TOWN_HEIGHT + 4.2, layout.market.z - 7) },
+    { key: 'karren', position: cartSign, shown: () => game.state.trip !== null },
   );
 
   startGame(params.has('neu'));
@@ -221,9 +311,15 @@ Promise.all([createTown(scene), createAgents(scene)]).then(([createdTown, create
     newGame: () => { startGame(true); save(); },
     save,
     focus,
+    follow,
+    following: () => following,
   });
   window.addEventListener('pagehide', save);
   document.body.dataset.ready = 'true';
+}).catch((error) => {
+  console.error(error);
+  loader?.classList.add('fehler');
+  loading(0, 'Das Spiel konnte nicht geladen werden. Bitte lade die Seite neu.');
 });
 
 const timer = new THREE.Timer();
@@ -238,6 +334,8 @@ renderer.setAnimationLoop((now) => {
     controls.target.lerpVectors(flight.fromTarget, flight.target, k);
     if (flight.t >= 1) flight = null;
   }
+  panByKeys(dt);
+  followCart(dt);
   controls.update();
   controls.target.y = Math.max(controls.target.y, -1);
   camera.position.y = Math.max(camera.position.y, 0.6);
@@ -250,6 +348,7 @@ renderer.setAnimationLoop((now) => {
     for (let i = 0; i < steps; i++) game.tick();
     dayNight.setTime(game.hours + pending / TICKS_PER_HOUR);
     agents.update(game, pending, dt, speed);
+    routes.update(game, pending, dt, renderer.toneMappingExposure);
     const hour = Math.floor(game.state.tick / TICKS_PER_HOUR);
     if (hour !== savedHour) {
       savedHour = hour;
@@ -267,6 +366,14 @@ renderer.setAnimationLoop((now) => {
   renderer.shadowMap.needsUpdate = true;
   river.renderPasses(renderer, scene, camera, dayNight);
   composer.render();
+
+  // Der Ladebildschirm fällt erst, wenn die fertige Stadt wirklich gezeichnet ist
+  if (game && loader && framesReady++ === 2) {
+    loading(1, 'Willkommen in Coepenick.');
+    loader.classList.add('fertig');
+    document.body.dataset.shown = 'true';
+    setTimeout(() => loader.remove(), 900);
+  }
 });
 
 // Für Tests und zum Ausprobieren in der Konsole
@@ -274,5 +381,7 @@ window.coepenick = {
   scene, camera, controls, dayNight, river, TOWN_HEIGHT,
   get game() { return game; },
   get ui() { return ui; },
+  get agents() { return agents; },
+  follow,
   setSpeed(value) { speed = value; },
 };

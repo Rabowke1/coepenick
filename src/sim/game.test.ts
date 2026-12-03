@@ -97,6 +97,42 @@ describe('Tageslauf', () => {
     expect(game.state.money).toBe(money - game.wages);
   });
 
+  it('lässt das Gesinde im Haus, solange es nichts zu tun gibt', () => {
+    const game = Game.create(world);
+    game.state.orders = [];
+    run(game, 3);
+    expect(game.staff.every((a) => a.inside)).toBe(true);
+    expect(game.workshopStatus().problem?.short).toBe('keine Aufträge');
+    expect(game.state.log.filter((entry) => entry.text.includes('steht still'))).toHaveLength(1);
+
+    game.addOrder('schemel', 1);
+    run(game, 1);
+    expect(game.workshopStatus()).toMatchObject({ working: 1, problem: null });
+    expect(game.craftsmen.filter((a) => !a.inside && a.act === 'arbeitet')).toHaveLength(1);
+    expect(game.craftsmen.filter((a) => a.inside)).toHaveLength(1);
+  });
+
+  it('nennt den Grund, wenn die Werkstatt stillsteht', () => {
+    const game = Game.create(world);
+    for (const good of GOODS) game.state.storage[good.id] = 0;
+    game.craftsmen.forEach((a) => (a.job = null)); // die Stücke von sechs Uhr früh verwerfen
+    run(game, 1);
+    expect(game.workshopStatus().problem).toEqual({ short: 'Material fehlt', text: 'Es fehlt Material: Kiefernholz, Bretter.' });
+    expect(game.craftsmen.every((a) => a.inside)).toBe(true);
+
+    game.state.storage.kiefernholz = 2;
+    run(game, 1);
+    expect(game.workshopStatus().problem).toBeNull();
+
+    game.state.orders = [];
+    game.addOrder('truhe', 1);
+    for (const agent of game.craftsmen.filter((a) => a.role === 'geselle')) game.dismiss(agent.id);
+    game.craftsmen.forEach((a) => (a.job = null));
+    expect(game.workshopStatus().problem?.short).toBe('Geselle fehlt');
+    for (const agent of game.craftsmen) game.dismiss(agent.id);
+    expect(game.workshopStatus().problem?.short).toBe('kein Gesinde');
+  });
+
   it('nimmt Lehrlingen die Meisterstücke nicht ab', () => {
     const game = Game.create(world);
     game.state.orders = [];
@@ -138,6 +174,35 @@ describe('Karren', () => {
     expect(game.state.money).toBeGreaterThan(money);
     expect(game.state.market.schemel).toBeGreaterThan(GOOD.schemel.target);
     expect(game.state.cart.attached).toBe(false);
+  });
+
+  it('meldet Fahrweg und Fortschritt der Fuhre', () => {
+    const game = Game.create(world);
+    expect(game.tripRoute()).toBeNull();
+    expect(game.tripProgress()).toBe(0);
+    game.dispatch({ sell: { bretter: 2 }, buy: {} });
+
+    const planned = game.tripRoute()!;
+    expect(planned.moving).toBe(false);
+    expect(planned.length).toBeGreaterThan(20);
+
+    let last = 0;
+    let rolled = 0;
+    while (game.state.trip) {
+      const progress = game.tripProgress();
+      expect(progress).toBeGreaterThanOrEqual(last - 1e-9);
+      last = progress;
+      const route = game.tripRoute();
+      if (route?.moving) {
+        rolled++;
+        expect(route.traveled).toBeLessThanOrEqual(route.length + 1e-6);
+      }
+      if (game.state.trip.phase === 'handel') expect(route?.moving).toBe(false);
+      game.tick();
+    }
+    expect(rolled).toBeGreaterThan(100);
+    expect(last).toBeGreaterThan(0.95);
+    expect(game.tripRoute()).toBeNull();
   });
 
   it('wartet bei einem Befehl in der Nacht bis zum Morgen', () => {

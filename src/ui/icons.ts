@@ -26,6 +26,7 @@ const PATHS: Record<string, string> = {
   lauf1: '<path d="M8 5l11 7-11 7z" class="v"/>',
   lauf2: '<path d="M4 5l9 7-9 7zM13 5l9 7-9 7z" class="v"/>',
   lauf3: '<path d="M2 6l6.500 6L2 18zM8.800 6l6.500 6-6.500 6zM15.600 6l6.500 6-6.500 6z" class="v"/>',
+  auge: '<path d="M2.500 12c2.500-4.200 5.700-6.300 9.500-6.300s7 2.100 9.500 6.300c-2.500 4.200-5.700 6.300-9.500 6.300S5 16.200 2.500 12z" class="f"/><circle cx="12" cy="12" r="2.800"/>',
   zu: '<path d="M6 6l12 12M18 6L6 18"/>',
   auf: '<path d="M6 14.500l6-6 6 6"/>',
   ab: '<path d="M6 9.500l6 6 6-6"/>',

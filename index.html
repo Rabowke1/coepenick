@@ -6,10 +6,59 @@
     <title>Coepenick</title>
     <style>
       html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0e13; }
+      /* Ladebildschirm: steht schon, bevor das Spiel selbst geladen ist */
+      #lader {
+        position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; text-align: center;
+        font: 17px/1.4 'IM Fell English', Georgia, 'Times New Roman', serif; color: #d8c49a;
+        background: radial-gradient(90% 70% at 50% 42%, #2d1e12, #150d07 62%, #0a0704);
+        transition: opacity 0.8s ease;
+      }
+      #lader.fertig { opacity: 0; pointer-events: none; }
+      #lader h1 {
+        margin: 0; font: 400 clamp(54px, 9vw, 96px)/1 'Pirata One', Georgia, serif; letter-spacing: 1px;
+        color: #f4dfa6; text-shadow: 0 3px 0 #24150b, 0 0 34px rgba(217, 180, 92, 0.3);
+      }
+      #lader p { margin: 6px 0 0; }
+      #lader .unter { font-style: italic; }
+      #lader .balken {
+        width: min(420px, 70vw); height: 10px; margin: 34px auto 12px; border: 1px solid #7b5b34; border-radius: 2px;
+        background: rgba(0, 0, 0, 0.45); box-shadow: 0 0 0 2px #24150b; overflow: hidden;
+      }
+      #lader-stand {
+        display: block; width: 4%; height: 100%; transition: width 0.35s ease;
+        background: linear-gradient(100deg, transparent 35%, rgba(255, 246, 214, 0.75) 50%, transparent 65%) 0 0 / 220px 100% repeat-x,
+          linear-gradient(#f1d489, #c79a45 60%, #8f6a2a);
+        animation: lader-glanz 1.4s linear infinite;
+      }
+      @keyframes lader-glanz { to { background-position: 220px 0, 0 0; } }
+      @media (prefers-reduced-motion: reduce) { #lader-stand { animation: none; } }
+      #lader-text { min-height: 1.4em; }
+      #lader .hilfe { margin-top: 30px; font-size: 14px; color: #9c8763; }
+      #lader .hilfe b { font-weight: 400; color: #d8c49a; }
+      #lader.fehler #lader-text { color: #e58a72; }
+      #lader.fehler .balken { visibility: hidden; }
     </style>
   </head>
   <body>
+    <div id="lader" role="status" aria-live="polite">
+      <div>
+        <h1>Coepenick</h1>
+        <p class="unter">Anno 1400 · eine Tischlerei an der Langen Gasse</p>
+        <div class="balken"><i id="lader-stand"></i></div>
+        <p id="lader-text">Das Spiel wird geladen …</p>
+        <p class="hilfe"><b>WASD</b> oder <b>Pfeiltasten</b>: Karte bewegen · <b>Maus</b>: drehen, schieben, zoomen · <b>Leertaste</b>: Pause</p>
+      </div>
+    </div>
     <div id="ui"></div>
+    <script>
+      // Scheitert das Laden (kein WebGL, Datei fehlt), soll der Bildschirm das sagen statt stillzustehen
+      window.addEventListener('error', function () {
+        var lader = document.getElementById('lader');
+        if (!lader || lader.classList.contains('fertig')) return;
+        lader.classList.add('fehler');
+        document.getElementById('lader-text').textContent = 'Das Spiel konnte nicht geladen werden. Bitte lade die Seite neu.';
+      });
+    </script>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

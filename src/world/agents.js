@@ -130,6 +130,7 @@ export async function createAgents(scene) {
   });
   scene.add(cart);
   let cartHeading = null;
+  const cartPosition = new THREE.Vector3();
 
   const memory = new Map(); // je Figur: geglättete Richtung, Schrittphase, Bewegungsanteile
   const dummy = new THREE.Object3D();
@@ -137,6 +138,8 @@ export async function createAgents(scene) {
   const pick = (list, value) => list[Math.floor(value * list.length) % list.length];
 
   return {
+    /** Ort des Karrens in der Szene, für Schild und Kamera */
+    cartPosition,
     /**
      * @param game  Simulation
      * @param alpha Anteil des laufenden Zeitschritts, 0..1
@@ -209,6 +212,7 @@ export async function createAgents(scene) {
       const cz = pz - Math.cos(cartHeading) * CART_HITCH;
       cart.position.set(cx, heightAt(cx, cz) + 0.05, cz);
       cart.rotation.y = cartHeading;
+      cartPosition.copy(cart.position);
       for (const mesh of cargo) mesh.visible = state.loaded;
     },
   };

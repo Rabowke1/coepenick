@@ -1,5 +1,6 @@
-// Oberfläche über der Szene: Kopfbalken mit Zeit und Kasse, Chronik, Schilder
-// über den Gebäuden und die Fenster für Werkstatt und Markt.
+// Oberfläche über der Szene: Kopfbalken mit Zeit und Kasse, Übersicht über
+// Betrieb und Fuhrwerk, Chronik, Schilder über Gebäuden und Karren und die
+// Fenster für Werkstatt und Markt.
 //
 // Der Aufbau eines Fensters wird nur neu geschrieben, wenn sich seine Gliederung
 // ändert (anderer Reiter, neuer Auftrag, neues Gesinde). Zahlen und Balken
@@ -9,12 +10,14 @@ import { GOOD, GOODS, RECIPE, RECIPES, weightOf, type Amounts, type GoodId, type
 import * as market from '../sim/market.ts';
 import {
   CART_CAPACITY, HIRE, MARKET_CLOSE, MARKET_OPEN, MAX_CRAFTSMEN, STORAGE_CAPACITY, TICKS_PER_DAY, WORK_SHIFTS,
-  clockOf, dateOf, isWorkTime, type Game,
+  clockOf, dateOf, isWorkTime, type Game, type TripPhase,
 } from '../sim/game.ts';
 import { icon } from './icons.ts';
 import './style.css';
 
 export type Place = 'tischlerei' | 'markt';
+/** Schilder in der Szene: die Gebäude und der Karren */
+export type Anchor = Place | 'karren';
 type Tab = 'auftraege' | 'lager' | 'gesinde' | 'karren';
 type Value = string | number | boolean;
 
@@ -25,6 +28,9 @@ export interface Host {
   newGame(): void;
   save(): void;
   focus(place: Place): void;
+  /** Kamera an den Karren heften oder lösen */
+  follow(on: boolean): void;
+  following(): boolean;
 }
 
 const SPEEDS: [number, string, string][] = [
@@ -40,7 +46,10 @@ const TABS: [Tab, string, string][] = [
   ['karren', 'karren', 'Karren'],
 ];
 const ROLE_NAMES: Record<string, string> = { geselle: 'Geselle', lehrling: 'Lehrling', knecht: 'Knecht' };
-const BINDINGS = ['t', 'w', 'off', 'on', 'hide', 'rot', 'class'] as const;
+const TRIP_SIGN: Record<TripPhase, string> = {
+  wartet: 'wartet', laden: 'lädt auf', hin: 'zum Markt', handel: 'am Markt', zurueck: 'heimwärts', abladen: 'lädt ab',
+};
+const BINDINGS = ['t', 'w', 'off', 'on', 'hide', 'rot', 'class', 'tip'] as const;
 
 const number = (n: number) => Math.round(n).toLocaleString('de-DE');
 const duration = (hours: number) => `${Number.isInteger(hours) ? hours : `${Math.floor(hours)}½`} Std.`;
@@ -49,7 +58,8 @@ const listing = (amounts: Amounts) =>
 
 export class Interface {
   private root: HTMLElement;
-  private signs: HTMLElement;
+  private signs = new Map<string, HTMLElement>();
+  private overview: HTMLElement;
   private chronicle: HTMLElement;
   private window: HTMLElement;
   private toast: HTMLElement;
@@ -68,8 +78,10 @@ export class Interface {
     this.root = document.getElementById('ui')!;
     this.root.innerHTML = `
       <div class="schilder">
-        <button class="schild holz" data-do="open" data-arg="tischlerei" data-on="open.tischlerei">${icon('hobel')}Tischlerei</button>
-        <button class="schild holz" data-do="open" data-arg="markt" data-on="open.markt">${icon('markt')}Markt</button>
+        <button class="schild holz" data-anchor="tischlerei" data-do="open" data-arg="tischlerei" data-on="open.tischlerei" data-tip="ws.tip">
+          ${icon('hobel')}Tischlerei<span class="warnung" data-hide="ws.ok">!</span><small data-t="ws.short" data-hide="ws.ok"></small></button>
+        <button class="schild holz" data-anchor="markt" data-do="open" data-arg="markt" data-on="open.markt">${icon('markt')}Markt</button>
+        <button class="schild holz fuhre" data-anchor="karren" data-do="cart-order" title="Befehle für den Karren">${icon('karren')}<span data-t="cs.text"></span></button>
       </div>
       <header class="leiste holz">
         <div class="wappen"><span class="name">Coepenick</span><span class="unter">Tischlerei an der Langen Gasse</span></div>
@@ -89,13 +101,26 @@ export class Interface {
           <button class="knopf" data-do="new">Neues Spiel</button>
         </div>
       </header>
+      <aside class="uebersicht pergament">
+        <header><h2>Übersicht</h2><button class="klein" data-do="overview-toggle" title="Übersicht ein- und ausklappen">${icon('auf')}</button></header>
+        <ul class="liste">
+          <li data-do="shop-show" title="Werkstatt zeigen und öffnen">${icon('hobel')}
+            <div class="text"><b>Tischlerei</b><small data-t="ov.shop" data-class="ov.shop.tone"></small></div>
+            <span class="warnung" data-hide="ws.ok">!</span></li>
+          <li data-do="cart-order" title="Befehle für den Karren">${icon('karren')}
+            <div class="text"><b>Karren</b><small data-t="ov.cart"></small><small data-t="ov.cargo" data-hide="ov.nocargo"></small>
+              <div class="balken" data-hide="ov.notrip"><i data-w="ov.progress"></i></div></div>
+            <button class="klein" data-do="cart-follow" data-on="ov.follow" title="Kamera folgt dem Karren" aria-label="Kamera folgt dem Karren">${icon('auge')}</button></li>
+        </ul>
+      </aside>
       <aside class="chronik pergament">
         <header><h2>Chronik</h2><button class="klein" data-do="log-toggle" title="Chronik ein- und ausklappen">${icon('ab')}</button></header>
         <ol></ol>
       </aside>
       <section class="fenster pergament" hidden></section>
       <div class="meldung" role="status" hidden></div>`;
-    this.signs = this.root.querySelector('.schilder')!;
+    for (const sign of this.root.querySelectorAll<HTMLElement>('[data-anchor]')) this.signs.set(sign.dataset.anchor!, sign);
+    this.overview = this.root.querySelector('.uebersicht')!;
     this.chronicle = this.root.querySelector('.chronik')!;
     this.window = this.root.querySelector('.fenster')!;
     this.toast = this.root.querySelector('.meldung')!;
@@ -117,8 +142,10 @@ export class Interface {
         event.preventDefault();
         this.setSpeed(this.host.speed() === 0 ? this.resume : 0);
       } else if (event.key >= '1' && event.key <= '3') this.setSpeed(SPEEDS[Number(event.key)][0]);
-      else if (event.key === 'Escape') this.open(null);
-      else return;
+      else if (event.key === 'Escape') {
+        this.host.follow(false);
+        this.open(null);
+      } else return;
       this.update(true);
     });
   }
@@ -138,8 +165,8 @@ export class Interface {
   }
 
   /** Setzt ein Schild an seinen Bildschirmort (in CSS-Pixeln). */
-  anchor(place: Place, x: number, y: number, visible: boolean): void {
-    const sign = this.signs.querySelector<HTMLElement>(`[data-arg="${place}"]`)!;
+  anchor(key: Anchor, x: number, y: number, visible: boolean): void {
+    const sign = this.signs.get(key)!;
     sign.style.display = visible ? '' : 'none';
     if (visible) sign.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px) translate(-50%, -100%) translateY(-14px)`;
   }
@@ -190,6 +217,7 @@ export class Interface {
         case 'hide': element.hidden = Boolean(value); break;
         case 'rot': element.style.transform = `rotate(${value}deg)`; break;
         case 'class': element.className = String(value ?? ''); break;
+        case 'tip': element.title = String(value ?? ''); break;
       }
     }
   }
@@ -230,6 +258,16 @@ export class Interface {
         this.panel = this.panel === arg ? null : (arg as Place);
         if (this.panel) this.host.focus(this.panel);
         break;
+      case 'shop-show':
+        this.panel = 'tischlerei';
+        this.host.focus('tischlerei');
+        break;
+      case 'cart-order':
+        this.panel = 'tischlerei';
+        this.tab = 'karren';
+        break;
+      case 'cart-follow': this.host.follow(!this.host.following()); break;
+      case 'overview-toggle': this.overview.classList.toggle('zu'); break;
       case 'close': this.panel = null; break;
       case 'tab': this.tab = arg as Tab; break;
       case 'log-toggle': this.chronicle.classList.toggle('zu'); break;
@@ -288,6 +326,7 @@ export class Interface {
       'open.markt': this.panel === 'markt',
     };
     for (const [value] of SPEEDS) v[`speed.${value}`] = speed === value;
+    this.overviewValues(game, v);
     if (this.panel === 'markt') this.marketValues(game, v);
     if (this.panel === 'tischlerei') {
       for (const [tab] of TABS) v[`tab.${tab}`] = this.tab === tab;
@@ -297,6 +336,31 @@ export class Interface {
       if (this.tab === 'karren') this.cartValues(game, v);
     }
     return v;
+  }
+
+  /** Zustand von Werkstatt und Fuhrwerk – für Übersicht, Schilder und Warnzeichen. */
+  private overviewValues(game: Game, v: Record<string, Value>): void {
+    const hours = game.hours;
+    const shop = game.workshopStatus();
+    v['ws.ok'] = shop.problem === null;
+    v['ws.short'] = shop.problem?.short ?? '';
+    v['ws.long'] = shop.problem ? `Die Werkstatt steht still. ${shop.problem.text}` : '';
+    v['ws.tip'] = shop.problem ? `Die Werkstatt steht still. ${shop.problem.text}` : 'Tischlerei öffnen';
+    v['ov.shop'] = shop.problem ? `steht still · ${shop.problem.text}`
+      : !isWorkTime(hours) ? (hours >= 12 && hours < 13 ? 'Mittagsruhe' : 'Feierabend')
+      : shop.working === 0 ? 'nimmt die Arbeit auf'
+      : `${shop.working} von ${shop.craftsmen} bei der Arbeit`;
+    v['ov.shop.tone'] = shop.problem ? 'schlecht' : '';
+
+    const trip = game.state.trip;
+    const loaded = trip !== null && weightOf(trip.cargo) > 0;
+    v['ov.cart'] = `${game.carter?.name ?? 'Der Knecht'} ${game.tripStatus()}`;
+    v['ov.cargo'] = loaded ? `geladen: ${listing(trip.cargo)}` : game.state.daily ? 'Dauerbefehl: jeden Morgen um sieben' : '';
+    v['ov.nocargo'] = !loaded && !game.state.daily;
+    v['ov.notrip'] = trip === null;
+    v['ov.progress'] = game.tripProgress() * 100;
+    v['ov.follow'] = this.host.following();
+    v['cs.text'] = trip ? TRIP_SIGN[trip.phase] : '';
   }
 
   private marketValues(game: Game, v: Record<string, Value>): void {
@@ -375,7 +439,7 @@ export class Interface {
       : `Voraussichtlich ${number(income)} Gr. Erlös, ${number(cost)} Gr. für den Einkauf.`;
 
     const trip = s.trip;
-    v['p.status'] = `${game.staff.find((a) => a.role === 'knecht')?.name ?? 'Der Knecht'} ${game.tripStatus()}.`;
+    v['p.status'] = `${game.carter?.name ?? 'Der Knecht'} ${game.tripStatus()}.`;
     v['p.cargo'] = trip && weightOf(trip.cargo) > 0 ? `Auf dem Karren: ${listing(trip.cargo)}.` : '';
     v['p.busy'] = trip !== null || out + back === 0 || out > CART_CAPACITY || back > CART_CAPACITY;
     v['p.go'] = trip ? 'Karren ist unterwegs' : 'Karren losschicken';
@@ -423,7 +487,8 @@ export class Interface {
         ${recipe.master ? '<small class="meister">nur ein Geselle</small>' : ''}
       </button>`).join('');
     return `
-      <p>Das Gesinde arbeitet das Buch von oben nach unten ab: Jeder nimmt den ersten Auftrag, für den Material im Lager liegt.</p>
+      <p class="warnzeile" data-hide="ws.ok"><span class="warnung">!</span><span data-t="ws.long"></span></p>
+      <p>Das Gesinde arbeitet das Buch von oben nach unten ab: Jeder nimmt den ersten Auftrag, für den Material im Lager liegt. Wer nichts zu tun hat, bleibt im Haus.</p>
       <ul class="liste">${rows || '<li class="leer">Das Auftragsbuch ist leer – die Werkstatt ruht.</li>'}</ul>
       <h3>Neuer Auftrag</h3>
       <div class="rezepte">${recipes}</div>

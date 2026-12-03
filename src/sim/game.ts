@@ -95,6 +95,8 @@ export interface GameState {
   daily: { sell: Amounts; buy: Amounts } | null;
   /** Einnahmen und Ausgaben seit der letzten Tagesbilanz */
   balance: { income: number; expenses: number };
+  /** zuletzt gemeldeter Grund, aus dem die Werkstatt stillsteht */
+  stalled?: string | null;
   log: LogEntry[];
 }
 
@@ -137,9 +139,40 @@ function whole(amounts: Amounts): Amounts {
   return out;
 }
 
+/** Was einem Auftrag im Weg steht. */
+type Obstacle = 'vergeben' | 'meister' | 'material' | 'lager';
+
+export interface WorkshopStatus {
+  craftsmen: number;
+  /** Gesellen und Lehrlinge mit einem Stück in Arbeit */
+  working: number;
+  /** Grund, aus dem niemand arbeiten kann; null, solange die Werkstatt läuft */
+  problem: { short: string; text: string } | null;
+}
+
+/** Fahrweg einer Fuhre als Linienzug [x0, z0, x1, z1, …]. */
+export interface TripRoute {
+  points: number[];
+  /** true: Der Karren rollt gerade auf diesem Weg; false: geplanter nächster Abschnitt */
+  moving: boolean;
+  /** bereits zurückgelegte Strecke in Metern */
+  traveled: number;
+  length: number;
+}
+
+function lengthOf(points: number[], from = 0): number {
+  let sum = 0;
+  for (let i = Math.max(from, 0) * 2 + 2; i < points.length; i += 2) {
+    sum += Math.hypot(points[i] - points[i - 2], points[i + 1] - points[i - 1]);
+  }
+  return sum;
+}
+
 export class Game {
   readonly nav: Nav;
   state: GameState;
+  /** geplante Wege zwischen Werkstatt und Markt, je Richtung einmal berechnet */
+  private legs = new Map<string, number[]>();
 
   private constructor(private world: WorldInput, state: GameState | null, seed: number) {
     this.nav = new Nav(world);
@@ -217,9 +250,13 @@ export class Game {
     return this.staff.reduce((sum, a) => sum + a.wage, 0);
   }
 
+  get carter(): Agent | undefined {
+    return this.state.agents.find((a) => a.role === 'knecht');
+  }
+
   /** Punkt, an dem der Karren hängt: der Knecht, sonst der Stellplatz vor der Werkstatt. */
   get cartPivot(): { x: number; z: number; px: number; pz: number } {
-    const carter = this.state.agents.find((a) => a.role === 'knecht');
+    const carter = this.carter;
     if (this.state.cart.attached && carter) return carter;
     const spot = this.nav.yard.karren;
     return { x: this.nav.x[spot], z: this.nav.z[spot], px: this.nav.x[spot], pz: this.nav.z[spot] };
@@ -308,16 +345,50 @@ export class Game {
 
   workerStatus(agent: Agent): string {
     if (agent.role === 'knecht') return this.tripStatus();
+    const hours = this.hours;
     if (agent.job && agent.act === 'arbeitet') return `fertigt: ${RECIPE[agent.job.recipe].name}`;
-    if (agent.inside) return isWorkTime(this.hours) ? 'kommt gleich' : this.hours >= 12 && this.hours < 13 ? 'Mittagsruhe' : 'Feierabend';
-    if (agent.route) return 'unterwegs';
-    if (agent.job) return 'macht Pause';
-    return this.state.orders.length === 0 ? 'ohne Auftrag' : 'wartet auf Material oder Lagerplatz';
+    if (!isWorkTime(hours)) return hours >= 12 && hours < 13 ? 'Mittagsruhe' : 'Feierabend';
+    if (agent.job) return 'geht an die Arbeit';
+    const obstacles = this.state.orders.map((order) => this.obstacle(order, agent));
+    if (obstacles.length === 0) return 'ohne Auftrag';
+    if (obstacles.includes('material')) return 'wartet auf Material';
+    if (obstacles.includes('lager')) return 'wartet auf Lagerplatz';
+    return obstacles.includes('meister') ? 'kann diese Stücke nicht fertigen' : 'ohne Auftrag';
+  }
+
+  /** Läuft die Werkstatt? Wenn nicht: woran es liegt. Gilt unabhängig von der Tageszeit. */
+  workshopStatus(): WorkshopStatus {
+    const s = this.state;
+    const craftsmen = this.craftsmen;
+    const working = craftsmen.filter((a) => a.job).length;
+    const status = (short: string, text: string): WorkshopStatus => ({ craftsmen: craftsmen.length, working, problem: { short, text } });
+    if (craftsmen.length === 0) return status('kein Gesinde', 'Niemand steht an der Werkbank.');
+    if (working > 0) return { craftsmen: craftsmen.length, working, problem: null };
+    if (s.orders.length === 0) return status('keine Aufträge', 'Das Auftragsbuch ist leer.');
+
+    const found = new Set<Obstacle>();
+    const missing = new Set<GoodId>();
+    for (const agent of craftsmen) {
+      for (const order of s.orders) {
+        const obstacle = this.obstacle(order, agent);
+        if (!obstacle) return { craftsmen: craftsmen.length, working, problem: null };
+        found.add(obstacle);
+        if (obstacle !== 'material') continue;
+        for (const [good, n] of Object.entries(RECIPE[order.recipe].inputs) as [GoodId, number][]) {
+          if (s.storage[good] < n) missing.add(good);
+        }
+      }
+    }
+    if (found.has('material')) {
+      return status('Material fehlt', `Es fehlt Material: ${GOODS.filter((g) => missing.has(g.id)).map((g) => g.name).join(', ')}.`);
+    }
+    if (found.has('lager')) return status('Lager voll', 'Das Lager ist voll.');
+    return status('Geselle fehlt', 'Für diese Stücke braucht es einen Gesellen.');
   }
 
   tripStatus(): string {
     const trip = this.state.trip;
-    if (!trip) return isWorkTime(this.hours) || (this.hours >= 12 && this.hours < 13) ? 'wartet am Karren' : 'Feierabend';
+    if (!trip) return isWorkTime(this.hours) || (this.hours >= 12 && this.hours < 13) ? 'wartet auf einen Befehl' : 'Feierabend';
     switch (trip.phase) {
       case 'wartet': return this.hours >= MARKET_OPEN && this.hours < LAST_DEPARTURE ? 'macht sich bereit' : 'bricht am Morgen auf';
       case 'laden': return 'belädt den Karren';
@@ -325,6 +396,52 @@ export class Game {
       case 'handel': return this.marketOpen ? 'handelt am Markt' : 'wartet, bis der Markt öffnet';
       case 'zurueck': return 'fährt heim';
       case 'abladen': return 'lädt ab';
+    }
+  }
+
+  /**
+   * Fahrweg der laufenden Fuhre für Karte und Übersicht: unterwegs der Weg, auf
+   * dem der Karren rollt, sonst der nächste Abschnitt (vor der Abfahrt zum
+   * Markt, während des Handels heimwärts). null, wenn keine Fuhre läuft.
+   */
+  tripRoute(): TripRoute | null {
+    const trip = this.state.trip;
+    const carter = this.carter;
+    if (!trip || !carter) return null;
+    if (carter.route && (trip.phase === 'hin' || trip.phase === 'zurueck')) {
+      const points = carter.route;
+      const length = lengthOf(points);
+      const next = Math.min(carter.step, points.length / 2 - 1);
+      const remaining = Math.hypot(points[next * 2] - carter.x, points[next * 2 + 1] - carter.z) + lengthOf(points, next);
+      return { points, moving: true, traveled: Math.max(0, length - remaining), length };
+    }
+    const direction = trip.phase === 'wartet' || trip.phase === 'laden' ? 'hin' : trip.phase === 'handel' ? 'zurueck' : null;
+    if (!direction) return null;
+    let points = this.legs.get(direction);
+    if (!points) {
+      const { nav } = this;
+      const [from, to] = direction === 'hin' ? [nav.yard.karren, nav.cartMarket] : [nav.cartMarket, nav.yard.karren];
+      const nodes = nav.route(from, to);
+      points = nodes ? nav.polyline(nodes, carter.lane, nav.x[from], nav.z[from]) : [];
+      this.legs.set(direction, points);
+    }
+    return points.length >= 4 ? { points, moving: false, traveled: 0, length: lengthOf(points) } : null;
+  }
+
+  /** Fortschritt der laufenden Fuhre von 0 (Befehl) bis 1 (abgeladen). */
+  tripProgress(): number {
+    const trip = this.state.trip;
+    if (!trip) return 0;
+    const timed = (span: number) => Math.min(1, Math.max(0, 1 - (trip.until - this.state.tick) / span));
+    const route = this.tripRoute();
+    const rolled = route?.moving && route.length > 0 ? route.traveled / route.length : 0;
+    switch (trip.phase) {
+      case 'wartet': return 0;
+      case 'laden': return 0.1 * timed(LOAD_TICKS);
+      case 'hin': return 0.1 + 0.35 * rolled;
+      case 'handel': return 0.45 + 0.1 * timed(TRADE_TICKS);
+      case 'zurueck': return 0.55 + 0.35 * rolled;
+      case 'abladen': return 0.9 + 0.1 * timed(LOAD_TICKS);
     }
   }
 
@@ -346,6 +463,15 @@ export class Game {
       else if (agent.role === 'geselle' || agent.role === 'lehrling') this.updateCraftsman(agent, hours);
       else if (s.tick >= agent.until) this.decideCitizen(agent, hours);
     }
+    if (s.tick % 30 === 0 && isWorkTime(hours)) this.watchWorkshop();
+  }
+
+  /** Meldet in der Chronik, wenn die Werkstatt zum Stillstand kommt – je Ursache einmal. */
+  private watchWorkshop(): void {
+    const s = this.state;
+    const problem = this.workshopStatus().problem?.text ?? null;
+    if (problem && problem !== s.stalled) this.log(`Die Werkstatt steht still. ${problem}`, 'schlecht');
+    s.stalled = problem;
   }
 
   private hourly(hour: number): void {
@@ -555,9 +681,11 @@ export class Game {
 
   // ------------------------------------------------------------ Werkstatt
 
+  /** Vor das Haus tritt nur, wer ein Stück in Arbeit hat; sonst bleibt das Gesinde drinnen. */
   private updateCraftsman(agent: Agent, hours: number): void {
     const place = this.nav.yard[SLOTS[agent.slot]];
-    if (isWorkTime(hours)) {
+    if (isWorkTime(hours)) agent.job ??= this.takeJob(agent);
+    if (isWorkTime(hours) && agent.job) {
       if (agent.node !== place) this.go(agent, place);
       else this.produce(agent);
     } else {
@@ -568,11 +696,7 @@ export class Game {
 
   private produce(agent: Agent): void {
     const s = this.state;
-    agent.job ??= this.takeJob(agent);
-    if (!agent.job) {
-      agent.act = 'steht';
-      return;
-    }
+    if (!agent.job) return;
     agent.act = 'arbeitet';
     agent.job.progress += agent.skill;
     if (agent.job.progress < agent.job.need) return;
@@ -589,22 +713,27 @@ export class Game {
     }
   }
 
+  /** Was die Figur hindert, den Auftrag zu beginnen; null, wenn sie anfangen kann. */
+  private obstacle(order: Order, agent: Agent): Obstacle | null {
+    const s = this.state;
+    const recipe = RECIPE[order.recipe];
+    if (recipe.master && agent.role !== 'geselle') return 'meister';
+    const running = s.agents.filter((a) => a.job?.order === order.id).length;
+    if (order.total > 0 && order.done + running >= order.total) return 'vergeben';
+    const inputs = Object.entries(recipe.inputs) as [GoodId, number][];
+    if (inputs.some(([good, n]) => s.storage[good] < n)) return 'material';
+    const after = this.storageWeight - weightOf(recipe.inputs) + GOOD[recipe.output].weight * recipe.amount;
+    return after > STORAGE_CAPACITY ? 'lager' : null;
+  }
+
   /** Erster Auftrag im Buch, den die Figur beherrscht und für den Material und Lagerplatz da sind. */
   private takeJob(agent: Agent): Job | null {
     const s = this.state;
-    for (const order of s.orders) {
-      const recipe = RECIPE[order.recipe];
-      if (recipe.master && agent.role !== 'geselle') continue;
-      const running = s.agents.filter((a) => a.job?.order === order.id).length;
-      if (order.total > 0 && order.done + running >= order.total) continue;
-      const inputs = Object.entries(recipe.inputs) as [GoodId, number][];
-      if (inputs.some(([good, n]) => s.storage[good] < n)) continue;
-      const after = this.storageWeight - weightOf(recipe.inputs) + GOOD[recipe.output].weight * recipe.amount;
-      if (after > STORAGE_CAPACITY) continue;
-      for (const [good, n] of inputs) s.storage[good] -= n;
-      return { order: order.id, recipe: recipe.id, progress: 0, need: recipe.hours * TICKS_PER_HOUR };
-    }
-    return null;
+    const order = s.orders.find((candidate) => !this.obstacle(candidate, agent));
+    if (!order) return null;
+    const recipe = RECIPE[order.recipe];
+    for (const [good, n] of Object.entries(recipe.inputs) as [GoodId, number][]) s.storage[good] -= n;
+    return { order: order.id, recipe: recipe.id, progress: 0, need: recipe.hours * TICKS_PER_HOUR };
   }
 
   // ------------------------------------------------------------ Karren
@@ -620,8 +749,7 @@ export class Game {
     };
 
     if (!trip) {
-      if (hours < WORK_SHIFTS[0][0] || hours >= WORK_SHIFTS[1][1]) rest();
-      else if (agent.node !== spot) this.go(agent, spot);
+      rest(); // ohne Befehl bleibt der Knecht im Haus
       return;
     }
     switch (trip.phase) {

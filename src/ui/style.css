@@ -114,6 +114,40 @@ canvas { display: block; }
 .schild::after { content: ''; position: absolute; left: 50%; top: 100%; width: 2px; height: 14px; margin-left: -1px; background: var(--holz-dunkel); }
 .schild:hover { filter: brightness(1.2); }
 .schild[aria-pressed='true'] { box-shadow: 0 0 0 2px #f4dfa6, 0 4px 10px rgba(0, 0, 0, 0.55); }
+#ui .schild small { font: italic 14px/1 'IM Fell English', Georgia, serif; color: #f3c9b4; }
+.schild.fuhre { font: 15px/1 'IM Fell English', Georgia, serif; padding: 3px 9px 4px 6px; gap: 5px; color: #2b1d12 !important; border-color: #5a3d10;
+  background: radial-gradient(circle at 30% 20%, #f6e2a4, #d9b45c 60%, #a97f2f); }
+.schild.fuhre .bild { width: 18px; height: 18px; }
+.schild.fuhre::after { background: #a97f2f; }
+
+/* Warnzeichen: rotes Siegel mit Ausrufezeichen */
+.warnung {
+  flex: none; width: 22px; height: 22px; border-radius: 50%; display: inline-grid; place-items: center;
+  font: 19px/1 'Pirata One', serif; color: #fbe9c8; border: 1px solid #3d0f08;
+  background: radial-gradient(circle at 35% 30%, #d8604a, #8a2a1c 60%, #5c1a10);
+  box-shadow: 0 0 0 2px rgba(244, 223, 166, 0.55), 0 1px 3px rgba(0, 0, 0, 0.5);
+  animation: mahnen 1.6s ease-in-out infinite;
+}
+@keyframes mahnen { 50% { transform: scale(1.18); box-shadow: 0 0 0 2px rgba(244, 223, 166, 0.9), 0 0 12px 3px rgba(226, 92, 62, 0.75); } }
+@media (prefers-reduced-motion: reduce) { .warnung { animation: none; } }
+.warnzeile { display: flex; align-items: center; gap: 9px; padding: 6px 9px; border: 1px solid var(--rot); border-radius: 3px; background: rgba(138, 42, 28, 0.1); color: var(--rot); }
+
+/* ---------------------------------------------------------- Übersicht */
+.uebersicht {
+  position: absolute; left: 16px; top: 76px; width: 310px; pointer-events: auto; border-radius: 3px;
+  border: 1px solid #7b5b34; box-shadow: 0 0 0 3px var(--holz-dunkel), 0 10px 30px rgba(0, 0, 0, 0.55), inset 0 0 30px rgba(120, 82, 34, 0.35);
+}
+.uebersicht header { display: flex; align-items: center; justify-content: space-between; padding: 5px 12px 2px; }
+.uebersicht h2 { font: 22px/1.1 'Pirata One', serif; color: var(--rot); font-weight: 400; }
+.uebersicht .liste { padding: 0 12px 8px !important; }
+.uebersicht .liste > li { cursor: pointer; align-items: flex-start; padding: 6px 0; }
+.uebersicht .liste > li:last-child { border-bottom: 0; }
+.uebersicht .liste > li:hover b { color: var(--rot); }
+.uebersicht .liste > li > .bild { margin-top: 1px; }
+.uebersicht .balken { margin-top: 4px; }
+.uebersicht small.schlecht { color: var(--rot); }
+.uebersicht.zu .liste { display: none; }
+.uebersicht.zu header .bild { transform: rotate(180deg); }
 
 /* ---------------------------------------------------------- Chronik */
 .chronik {
@@ -217,4 +251,5 @@ canvas { display: block; }
   .wappen .unter, .menue { display: none; }
   .wappen { min-width: 0; }
   .chronik { width: 300px; }
+  .uebersicht { width: 260px; }
 }
