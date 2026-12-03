@@ -18,6 +18,7 @@ const HOSE = [0x5a4a3a, 0x3a3a40, 0x6b5a3a, 0x4a3a2a, 0x54503e];
 const HAIR = [0x3a2a1c, 0x5b3d24, 0x8a6a3a, 0xb8a070, 0x77736c, 0x2a2420];
 const SKIN = [0xd9a886, 0xe0b596, 0xc99a78, 0xd4a07c];
 const STAFF_DRESS = 0xc79a3a; // das Gesinde der Werkstatt trägt Ocker
+const BUILDER_DRESS = 0x3f5a73; // Zimmerleute auf der Baustelle tragen Blau
 
 /** Verschmilzt die Teile einer Figur zu einem Netz und merkt je Ecke Körperteil und Farbrolle. */
 function figureGeometry(gltf) {
@@ -189,7 +190,7 @@ export async function createAgents(scene) {
             crowd.attributes[name].setXYZ(i, color.r, color.g, color.b);
             crowd.attributes[name].needsUpdate = true;
           };
-          set('aDress', staff ? STAFF_DRESS : pick(DRESS, look(13)));
+          set('aDress', staff ? STAFF_DRESS : agent.role === 'zimmermann' ? BUILDER_DRESS : pick(DRESS, look(13)));
           set('aHose', pick(HOSE, look(29)));
           set('aHair', pick(HAIR, look(47)));
           set('aSkin', pick(SKIN, look(71)));

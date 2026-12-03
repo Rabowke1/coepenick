@@ -20,25 +20,47 @@ export const DOOR = 2;
 export const SPOT = 3;
 type NodeKind = number;
 
-/** Arbeitsplätze und Wege der Tischlerei in Modellkoordinaten (Vorderseite +z). */
+/**
+ * Arbeitsplätze und Wege der Tischlerei in Modellkoordinaten (Vorderseite +z).
+ * Links neben dem Haus liegen der Seitenhof und dahinter die Werkhalle (ab
+ * Stufe II), hinter dem Haus der Hinterhof. Die Knoten f_* stehen vor der
+ * jeweiligen Ausstattung (siehe workshop.ts).
+ */
 const YARD = {
   nodes: {
     tor: [1.08, 6.9], hof: [1.08, 3.7], schauer: [3.0, 3.7], gang: [3.0, -3.3],
     vorTisch: [-0.05, 6.9], vorTuer: [-2.6, 6.9], vorBock: [-4.45, 6.9],
     tuer: [-2.6, 3.7], karren: [-0.3, 7.5],
     hobelbank: [3.1, 0.7], saegebock: [-4.45, 6.2], tisch: [-0.05, 5.65], stapel: [3.75, -3.3],
+    // Seitenhof und Werkhalle
+    linksVorn: [-10.2, 6.9], linksHof: [-10.2, 2.6], eckeLinks: [-6.5, 4.3], gangLinks: [-6.6, 0.5],
+    hallenTor: [-10.2, -1.6], halle1: [-11.5, -4.4], halle2: [-8.9, -4.4],
+    f_spannsaege: [-10.9, 4.6], f_schnitzbank: [-9.2, 4.7], f_holzschuppen: [-10.9, 0.6], f_bildschnitzerei: [-9.4, 0.6],
+    f_drechselbank: [-11.5, -6.3], f_intarsientisch: [-8.9, -6.3],
+    // Hinterhof
+    hintenLinks: [-6.6, -6.7], f_leimkueche: [-4.3, -6.7], f_trockenboden: [-0.6, -6.7], f_saegegrube: [3.6, -6.6],
   } as Record<string, [number, number]>,
   /** Blickrichtung am Arbeitsplatz, als Drehung um die Hochachse im Modell */
-  face: { hobelbank: Math.PI / 2, stapel: Math.PI / 2, saegebock: Math.PI, tisch: Math.PI } as Record<string, number>,
+  face: {
+    hobelbank: Math.PI / 2, stapel: Math.PI / 2, saegebock: Math.PI, tisch: Math.PI, halle1: Math.PI, halle2: Math.PI,
+    f_spannsaege: -Math.PI / 2, f_holzschuppen: -Math.PI / 2, f_schnitzbank: Math.PI / 2, f_bildschnitzerei: Math.PI / 2,
+    f_drechselbank: Math.PI, f_intarsientisch: Math.PI, f_leimkueche: Math.PI, f_trockenboden: Math.PI, f_saegegrube: Math.PI,
+    hallenTor: Math.PI, linksHof: -Math.PI / 2, eckeLinks: Math.PI, vorTisch: Math.PI,
+  } as Record<string, number>,
   links: [
     ['tor', 'hof'], ['hof', 'schauer'], ['schauer', 'hobelbank'], ['hobelbank', 'gang'], ['gang', 'stapel'],
     ['tor', 'vorTisch'], ['vorTisch', 'tisch'], ['vorTisch', 'vorTuer'], ['vorTuer', 'tuer'],
     ['vorTuer', 'vorBock'], ['vorBock', 'saegebock'], ['karren', 'vorTisch'], ['karren', 'tor'], ['karren', 'vorTuer'],
+    ['vorBock', 'eckeLinks'], ['eckeLinks', 'linksHof'], ['eckeLinks', 'gangLinks'],
+    ['linksVorn', 'linksHof'], ['linksHof', 'f_spannsaege'], ['linksHof', 'f_schnitzbank'],
+    ['linksHof', 'f_holzschuppen'], ['linksHof', 'f_bildschnitzerei'], ['linksHof', 'hallenTor'], ['gangLinks', 'hallenTor'],
+    ['hallenTor', 'halle1'], ['hallenTor', 'halle2'], ['halle1', 'f_drechselbank'], ['halle2', 'f_intarsientisch'],
+    ['gangLinks', 'hintenLinks'], ['hintenLinks', 'f_leimkueche'], ['f_leimkueche', 'f_trockenboden'], ['f_trockenboden', 'f_saegegrube'],
   ],
-  street: ['tor', 'vorTuer', 'vorBock', 'karren'],
+  street: ['tor', 'vorTuer', 'vorBock', 'karren', 'linksVorn'],
 };
-/** Reihenfolge, in der neue Leute ihre Arbeitsplätze bekommen */
-export const SLOTS = ['hobelbank', 'saegebock', 'tisch', 'stapel'] as const;
+/** Reihenfolge, in der neue Leute ihre Arbeitsplätze bekommen: zwei in Stufe I, zwei in der Halle, zwei in Stufe III */
+export const SLOTS = ['hobelbank', 'saegebock', 'halle1', 'halle2', 'tisch', 'stapel'] as const;
 
 function contains(b: Box, x: number, z: number, margin: number): boolean {
   const dx = x - b.x;

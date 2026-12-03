@@ -8,6 +8,8 @@ einen MCP-Server. Plan und Stand: [PLAN.md](PLAN.md).
 ![Der Knecht bringt Ware zum Markt](docs/karrenfahrt.jpg)
 ![Fahrweg der Fuhre und Übersicht](docs/fahrweg.jpg)
 ![Fluss am Abend](docs/fluss-abend.jpg)
+![Die Werkstatt im Ausbau zur Tischlerei](docs/ausbau-geruest.jpg)
+![Meisterschreinerei mit dem Reiter Ausbau](docs/ausbau.jpg)
 
 ## Voraussetzungen
 
@@ -40,6 +42,17 @@ fliegt sie dorthin zurück, wo sie vorher stand.
   still (kein Auftrag, kein Material, Lager voll), zeigen das Schild über dem
   Haus und die Übersicht ein rotes Siegel mit Ausrufezeichen samt Grund.
 - **Lager, Gesinde:** Bestände, Leute einstellen und entlassen.
+- **Ausbau:** Die Werkstatt wächst in drei Stufen – *Werkstatt* (2
+  Arbeitsplätze), *Tischlerei* mit Werkhalle, gepflastertem Hof und
+  Zunftschild (4) und *Meisterschreinerei* mit steinernem Erdgeschoss, Erker,
+  Laternen und Auslage (6). Jede Stufe bringt mehr Lagerraum und Plätze für
+  Ausstattung. Die Ausstattung (Spannsägengestell, Schnitzbank, Holzschuppen,
+  Leimküche, Drechselbank, Trockengestell, Sägegrube, Intarsientisch,
+  Bildschnitzerei) schaltet Waren frei – vom Holzgeschirr bis zum
+  Chorgestühl – oder erleichtert eine Arbeit; gesperrte Waren stehen grau im
+  Auftragsbuch. Gebaut wird bei Tag von Zimmerleuten, sichtbar mit Gerüst und
+  Baustoff; immer nur ein Bau zugleich. Abbauen gibt den Platz frei, ohne
+  Erstattung.
 - **Karren:** Lege fest, was der Knecht zum Markt bringt und was er einkauft,
   und schicke ihn los. Er fährt nur bei Tag. Solange eine Fuhre läuft, liegt
   ihr Fahrweg als gestricheltes Band auf der Karte, über dem Karren hängt ein
@@ -52,7 +65,8 @@ fliegt sie dorthin zurück, wo sie vorher stand.
   (Umschalt: schneller). Linke Maustaste dreht, rechte schiebt, Mausrad zoomt.
 
 Der Spielstand liegt im Browser und wird zu jeder vollen Spielstunde
-gesichert. Über die Adresszeile:
+gesichert. Spielstände aus einer älteren Fassung des Spiels werden verworfen;
+das Spiel beginnt dann neu. Über die Adresszeile:
 
 | Parameter | Wirkung |
 | --- | --- |

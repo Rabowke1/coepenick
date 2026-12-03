@@ -35,7 +35,7 @@ function loading(share, text) {
 loading(0.08, 'Das Land wird vermessen …');
 // Modelle zählen: Jede geladene Datei rückt den Balken ein Stück weiter
 THREE.DefaultLoadingManager.onProgress = (_url, loaded, total) => {
-  loading(0.1 + 0.72 * (loaded / Math.max(total, 18)), 'Häuser, Stände und Gesinde werden gezimmert …');
+  loading(0.1 + 0.72 * (loaded / Math.max(total, 30)), 'Häuser, Stände und Gesinde werden gezimmert …');
 };
 
 const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
@@ -159,7 +159,7 @@ function startGame(fresh) {
 // Kameraflug zu einem Gebäude und zurück. Beim Öffnen des ersten Fensters merkt
 // sich die Kamera ihren Platz; wechselt man von Gebäude zu Gebäude, bleibt dieser
 // Platz gemerkt, und beim Schließen fliegt sie dorthin zurück.
-const FOCUS = { tischlerei: [[67, 15, 25], [49, 2.5, -1]], markt: [[36, 25, 42], [9, 1.6, 2]] };
+const FOCUS = { tischlerei: [[60, 18, 26], [45.5, 2.5, -3]], markt: [[36, 25, 42], [9, 1.6, 2]] };
 let flight = null;
 let homeView = null;
 function flyTo(eye, target) {
@@ -286,10 +286,13 @@ renderer.domElement.addEventListener('pointermove', (event) => {
 
 // Schilder über den Gebäuden und über dem Karren, solange er einen Befehl hat
 const signs = [];
+const workshopSign = new THREE.Vector3(); // folgt der Höhe des Hauses je Ausbaustufe
 const cartSign = new THREE.Vector3();
 const projected = new THREE.Vector3();
 function placeSigns() {
   cartSign.copy(agents.cartPosition).setY(agents.cartPosition.y + 2.9);
+  const workshop = town.layout.workshops[0];
+  workshopSign.set(workshop.x - 2, TOWN_HEIGHT + (game.state.workshop.level >= 3 ? 13.6 : 10.5), workshop.z);
   for (const sign of signs) {
     projected.copy(sign.position).project(camera);
     const visible = (sign.shown?.() ?? true) && projected.z < 1 && Math.abs(projected.x) < 1.05 && Math.abs(projected.y) < 1.05;
@@ -308,12 +311,13 @@ Promise.all([createTown(scene), createAgents(scene)]).then(([createdTown, create
     place, box: new THREE.Box3(new THREE.Vector3(x - w / 2, y0, z - d / 2), new THREE.Vector3(x + w / 2, y1, z + d / 2)),
   });
   const workshop = layout.workshops[0];
-  block('tischlerei', workshop.x, workshop.z, workshop.w, workshop.d, TOWN_HEIGHT, TOWN_HEIGHT + 9);
+  // ganzes Grundstück samt Werkhalle; die Höhe reicht für das Meisterhaus
+  block('tischlerei', workshop.footprint.x, workshop.footprint.z, workshop.lot.w, workshop.lot.d, TOWN_HEIGHT, TOWN_HEIGHT + 11);
   block('markt', layout.market.x, layout.market.z, layout.market.w, layout.market.d, TOWN_HEIGHT - 0.3, TOWN_HEIGHT + 0.1);
   for (const stall of layout.stalls) block('markt', stall.x, stall.z, 4, 3, TOWN_HEIGHT, TOWN_HEIGHT + 2.8);
   block(null, layout.rathaus.x, layout.rathaus.z, layout.rathaus.w, layout.rathaus.d, TOWN_HEIGHT, TOWN_HEIGHT + 14);
   signs.push(
-    { key: 'tischlerei', position: new THREE.Vector3(workshop.x - 2, TOWN_HEIGHT + 10.5, workshop.z) },
+    { key: 'tischlerei', position: workshopSign },
     { key: 'markt', position: new THREE.Vector3(layout.stalls[1].x + 2.5, TOWN_HEIGHT + 4.2, layout.market.z - 7) },
     { key: 'karren', position: cartSign, shown: () => game.state.trip !== null },
   );
@@ -364,6 +368,7 @@ renderer.setAnimationLoop((now) => {
     for (let i = 0; i < steps; i++) game.tick();
     dayNight.setTime(game.hours + pending / TICKS_PER_HOUR);
     agents.update(game, pending, dt, speed);
+    town.setWorkshop(game.state.workshop);
     routes.update(game, pending, dt, renderer.toneMappingExposure);
     const hour = Math.floor(game.state.tick / TICKS_PER_HOUR);
     if (hour !== savedHour) {

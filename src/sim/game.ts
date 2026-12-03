@@ -7,6 +7,7 @@ import {
 } from './goods.ts';
 import * as market from './market.ts';
 import { DOOR, MARKET, Nav, SLOTS, type WorldInput } from './nav.ts';
+import { FITTING, FITTINGS, ROMAN, STAGES, type Cost, type FittingId } from './workshop.ts';
 
 export const TICKS_PER_HOUR = 360;
 export const TICKS_PER_DAY = 24 * TICKS_PER_HOUR;
@@ -17,9 +18,7 @@ export const MARKET_OPEN = 6;
 export const MARKET_CLOSE = 19;
 /** Nach dieser Stunde bricht der Karren nicht mehr auf – der Markt wäre zu, bis er ankommt. */
 export const LAST_DEPARTURE = 17;
-export const STORAGE_CAPACITY = 240;
 export const CART_CAPACITY = 40;
-export const MAX_CRAFTSMEN = 4;
 export const HIRE = {
   geselle: { label: 'Geselle', wage: 14, skill: 1, fee: 40 },
   lehrling: { label: 'Lehrling', wage: 6, skill: 0.6, fee: 10 },
@@ -29,11 +28,11 @@ const KNECHT_WAGE = 8;
 export const CART_HITCH = 1.9;
 const LOAD_TICKS = TICKS_PER_HOUR / 3;
 const TRADE_TICKS = TICKS_PER_HOUR / 2;
-const SAVE_VERSION = 1;
+const SAVE_VERSION = 2;
 
 const MEN = ['Hinrich', 'Tile', 'Clawes', 'Mertin', 'Jacob', 'Bartold', 'Kersten', 'Wilke', 'Arnd', 'Heyne', 'Lorenz', 'Peter'];
 
-export type Role = 'buerger' | 'haendler' | 'geselle' | 'lehrling' | 'knecht';
+export type Role = 'buerger' | 'haendler' | 'geselle' | 'lehrling' | 'knecht' | 'zimmermann';
 export type Activity = 'steht' | 'geht' | 'arbeitet';
 
 export interface Job { order: number; recipe: RecipeId; progress: number; need: number }
@@ -75,6 +74,22 @@ export type TripPhase = 'wartet' | 'laden' | 'hin' | 'handel' | 'zurueck' | 'abl
 export interface Trip { phase: TripPhase; until: number; cargo: Stock; buy: Amounts }
 export interface TripOrder { sell: Amounts; buy: Amounts; daily?: boolean }
 
+/** Laufender Bau: die nächste Ausbaustufe oder eine Ausstattung */
+export interface Build {
+  kind: 'stufe' | 'ausstattung';
+  /** Zielstufe oder Ausstattung */
+  target: number | FittingId;
+  /** geleistete Arbeit in Zeitschritten */
+  progress: number;
+  need: number;
+}
+
+export interface WorkshopState {
+  level: number;
+  fittings: FittingId[];
+  build: Build | null;
+}
+
 export type Tone = 'gut' | 'schlecht' | 'neutral';
 export interface LogEntry { tick: number; text: string; tone: Tone }
 
@@ -91,6 +106,7 @@ export interface GameState {
   orders: Order[];
   agents: Agent[];
   cart: { heading: number; attached: boolean; loaded: boolean };
+  workshop: WorkshopState;
   trip: Trip | null;
   daily: { sell: Amounts; buy: Amounts } | null;
   /** Einnahmen und Ausgaben seit der letzten Tagesbilanz */
@@ -140,7 +156,7 @@ function whole(amounts: Amounts): Amounts {
 }
 
 /** Was einem Auftrag im Weg steht. */
-type Obstacle = 'vergeben' | 'meister' | 'material' | 'lager';
+type Obstacle = 'vergeben' | 'gesperrt' | 'meister' | 'material' | 'lager';
 
 export interface WorkshopStatus {
   craftsmen: number;
@@ -188,6 +204,7 @@ export class Game {
       orders: [],
       agents: [],
       cart: { heading: -Math.PI / 2, attached: false, loaded: false },
+      workshop: { level: 1, fittings: [], build: null },
       trip: null,
       daily: null,
       balance: { income: 0, expenses: 0 },
@@ -242,8 +259,53 @@ export class Game {
     return this.state.agents.filter((a) => a.role === 'geselle' || a.role === 'lehrling');
   }
 
+  /** Gesinde der Werkstatt: Gesellen, Lehrlinge, Knecht (ohne die Zimmerleute einer Baustelle) */
   get staff(): Agent[] {
-    return this.state.agents.filter((a) => a.role !== 'buerger' && a.role !== 'haendler');
+    return this.state.agents.filter((a) => a.role === 'geselle' || a.role === 'lehrling' || a.role === 'knecht');
+  }
+
+  get stage() {
+    return STAGES[this.state.workshop.level - 1];
+  }
+
+  get workplaces(): number {
+    return this.stage.workplaces;
+  }
+
+  get storageCapacity(): number {
+    const extra = this.state.workshop.fittings.reduce((sum, id) => sum + (FITTING[id].storage ?? 0), 0);
+    return this.stage.storage + extra;
+  }
+
+  /** Ausstattungsplätze der jetzigen Stufe, die noch frei sind (ein laufender Einbau belegt einen) */
+  get freeSlots(): number {
+    const { fittings, build } = this.state.workshop;
+    return this.stage.slots - fittings.length - (build?.kind === 'ausstattung' ? 1 : 0);
+  }
+
+  /** true, wenn die Werkstatt das Rezept fertigen kann (Ausstattung vorhanden) */
+  unlocked(recipe: RecipeId): boolean {
+    const needs = RECIPE[recipe].needs;
+    return !needs || this.state.workshop.fittings.includes(needs);
+  }
+
+  /** Arbeitsstunden eines Gesellen für das Rezept, mit allen Erleichterungen der Ausstattung */
+  hoursFor(recipe: RecipeId): number {
+    let hours = RECIPE[recipe].hours;
+    for (const id of this.state.workshop.fittings) {
+      const faster = FITTING[id].faster;
+      if (faster?.recipe === recipe) hours *= faster.factor;
+    }
+    return hours;
+  }
+
+  /** Was an Geld und Ware fehlt, um die Kosten zu bezahlen; null, wenn alles da ist. */
+  lacking(cost: Cost): string | null {
+    const s = this.state;
+    const missing = GOODS.filter((g) => (cost.goods[g.id] ?? 0) > s.storage[g.id])
+      .map((g) => `${g.name} (${(cost.goods[g.id] ?? 0) - s.storage[g.id]})`);
+    if (s.money < cost.money) missing.unshift(`${cost.money - s.money} Groschen`);
+    return missing.length > 0 ? `Es fehlen noch: ${missing.join(', ')}.` : null;
   }
 
   get wages(): number {
@@ -264,8 +326,106 @@ export class Game {
 
   // ------------------------------------------------------------ Befehle
 
-  addOrder(recipe: RecipeId, total: number): void {
+  /** Legt einen Auftrag an. Liefert eine Fehlermeldung oder null. */
+  addOrder(recipe: RecipeId, total: number): string | null {
+    const needs = RECIPE[recipe].needs;
+    if (needs && !this.unlocked(recipe)) return `Für ${RECIPE[recipe].name} braucht die Werkstatt erst: ${FITTING[needs].name}.`;
     this.state.orders.push({ id: this.state.nextId++, recipe, total: Math.max(0, Math.floor(total)), done: 0 });
+    return null;
+  }
+
+  // ------------------------------------------------------------ Ausbau
+
+  /** Beginnt den Ausbau zur nächsten Stufe. Liefert eine Fehlermeldung oder null. */
+  upgrade(): string | null {
+    const s = this.state;
+    const next = STAGES[s.workshop.level];
+    if (!next) return 'Die Werkstatt ist voll ausgebaut.';
+    if (s.workshop.build) return 'Es wird schon gebaut.';
+    const lacking = this.lacking(next.cost);
+    if (lacking) return lacking;
+    this.pay(next.cost);
+    this.startBuild('stufe', next.level, next.hours, next.builders);
+    this.log(`Der Ausbau zur ${next.name} beginnt. Die Zimmerleute rücken an.`, 'neutral');
+    return null;
+  }
+
+  /** Baut eine Ausstattung ein. Liefert eine Fehlermeldung oder null. */
+  install(id: FittingId): string | null {
+    const s = this.state;
+    const fitting = FITTING[id];
+    if (!fitting) return 'Diese Ausstattung gibt es nicht.';
+    if (s.workshop.fittings.includes(id)) return `${fitting.name} ist schon eingebaut.`;
+    if (s.workshop.build) return 'Es wird schon gebaut.';
+    if (s.workshop.level < fitting.stage) return `${fitting.name} passt erst in die ${STAGES[fitting.stage - 1].name} (Stufe ${ROMAN[fitting.stage]}).`;
+    if (this.freeSlots <= 0) {
+      return s.workshop.level < 3 ? 'Alle Plätze für Ausstattung sind belegt. Ein Ausbau schafft Platz.' : 'Alle Plätze für Ausstattung sind belegt.';
+    }
+    const lacking = this.lacking(fitting.cost);
+    if (lacking) return lacking;
+    this.pay(fitting.cost);
+    this.startBuild('ausstattung', id, fitting.hours, [fitting.node]);
+    this.log(`Ein Zimmermann beginnt mit dem Einbau: ${fitting.name}.`, 'neutral');
+    return null;
+  }
+
+  /** Baut eine Ausstattung wieder aus (ohne Erstattung) und gibt ihren Platz frei. */
+  uninstall(id: FittingId): void {
+    const s = this.state;
+    if (!s.workshop.fittings.includes(id)) return;
+    s.workshop.fittings = s.workshop.fittings.filter((f) => f !== id);
+    // Aufträge, die nun nicht mehr gehen, bleiben im Buch stehen und warten
+    this.log(`${FITTING[id].name} ist abgebaut.`, 'neutral');
+  }
+
+  /** Stand des laufenden Baus von 0 bis 1 */
+  buildProgress(): number {
+    const build = this.state.workshop.build;
+    return build ? Math.min(1, build.progress / build.need) : 0;
+  }
+
+  private pay(cost: Cost): void {
+    const s = this.state;
+    for (const good of GOODS) s.storage[good.id] -= cost.goods[good.id] ?? 0;
+    if (cost.money > 0) this.spend(cost.money);
+  }
+
+  private startBuild(kind: Build['kind'], target: Build['target'], hours: number, spots: string[]): void {
+    const s = this.state;
+    s.workshop.build = { kind, target, progress: 0, need: Math.round(hours * TICKS_PER_HOUR) };
+    // Die Zimmerleute wohnen irgendwo in der Stadt und kommen bei Tag zur Baustelle
+    const doors = this.world.houses.map((h, i) => (h.variant === 'scheune' ? -1 : this.nav.doors[i])).filter((d) => d >= 0);
+    spots.forEach((spot, i) => {
+      const home = doors[Math.floor(this.random() * doors.length)];
+      const name = MEN[(s.nextId + i * 5) % MEN.length];
+      this.addAgent({ role: 'zimmermann', name, home, slot: this.nav.yard[spot] });
+    });
+  }
+
+  private finishBuild(): void {
+    const s = this.state;
+    const build = s.workshop.build!;
+    s.workshop.build = null;
+    if (build.kind === 'stufe') {
+      s.workshop.level = build.target as number;
+      const stage = this.stage;
+      this.log(`Der Ausbau ist vollendet: Deine Werkstatt ist jetzt eine ${stage.name}. ${stage.workplaces} Arbeitsplätze, Lager für ${stage.storage} Traglasten.`, 'gut');
+    } else {
+      const fitting = FITTING[build.target as FittingId];
+      s.workshop.fittings.push(fitting.id);
+      this.log(`${fitting.name} ist eingebaut: ${fitting.effect}.`, 'gut');
+    }
+  }
+
+  private updateBuilder(agent: Agent, hours: number): void {
+    const build = this.state.workshop.build;
+    if (build && isWorkTime(hours)) {
+      if (agent.node !== agent.slot) this.go(agent, agent.slot);
+      else agent.act = 'arbeitet';
+    } else {
+      agent.act = 'steht';
+      if (!agent.inside && agent.node !== agent.home) this.go(agent, agent.home);
+    }
   }
 
   /** Ändert die Stückzahl; total 0 macht daraus einen Dauerauftrag. */
@@ -293,12 +453,16 @@ export class Game {
     const s = this.state;
     const terms = HIRE[role];
     const taken = this.craftsmen.map((a) => a.slot);
-    if (taken.length >= MAX_CRAFTSMEN) return 'In der Werkstatt ist kein Arbeitsplatz mehr frei.';
+    if (taken.length >= this.workplaces) {
+      return this.state.workshop.level < STAGES.length
+        ? 'In der Werkstatt ist kein Arbeitsplatz mehr frei. Ein Ausbau schafft Platz.'
+        : 'In der Werkstatt ist kein Arbeitsplatz mehr frei.';
+    }
     if (s.money < terms.fee) return `Das Handgeld von ${terms.fee} Groschen fehlt.`;
     this.spend(terms.fee);
     const used = new Set(this.staff.map((a) => a.name));
     const name = MEN.find((n) => !used.has(n)) ?? `Gesell ${s.nextId}`;
-    const slot = [0, 1, 2, 3].find((i) => !taken.includes(i))!;
+    const slot = SLOTS.findIndex((_, i) => i < this.workplaces && !taken.includes(i));
     this.addAgent({ role, name, home: this.nav.yard.tuer, wage: terms.wage, skill: terms.skill, slot });
     this.log(`${name} tritt als ${terms.label} in deine Dienste.`, 'gut');
     return null;
@@ -353,6 +517,7 @@ export class Game {
     if (obstacles.length === 0) return 'ohne Auftrag';
     if (obstacles.includes('material')) return 'wartet auf Material';
     if (obstacles.includes('lager')) return 'wartet auf Lagerplatz';
+    if (obstacles.includes('gesperrt')) return 'braucht Ausstattung für diese Stücke';
     return obstacles.includes('meister') ? 'kann diese Stücke nicht fertigen' : 'ohne Auftrag';
   }
 
@@ -368,11 +533,13 @@ export class Game {
 
     const found = new Set<Obstacle>();
     const missing = new Set<GoodId>();
+    const tools = new Set<FittingId>();
     for (const agent of craftsmen) {
       for (const order of s.orders) {
         const obstacle = this.obstacle(order, agent);
         if (!obstacle) return { craftsmen: craftsmen.length, working, problem: null };
         found.add(obstacle);
+        if (obstacle === 'gesperrt') tools.add(RECIPE[order.recipe].needs!);
         if (obstacle !== 'material') continue;
         for (const [good, n] of Object.entries(RECIPE[order.recipe].inputs) as [GoodId, number][]) {
           if (s.storage[good] < n) missing.add(good);
@@ -383,6 +550,9 @@ export class Game {
       return status('Material fehlt', `Es fehlt Material: ${GOODS.filter((g) => missing.has(g.id)).map((g) => g.name).join(', ')}.`);
     }
     if (found.has('lager')) return status('Lager voll', 'Das Lager ist voll.');
+    if (found.has('gesperrt')) {
+      return status('Ausstattung fehlt', `Es fehlt die Ausstattung: ${FITTINGS.filter((f) => tools.has(f.id)).map((f) => f.name).join(', ')}.`);
+    }
     return status('Geselle fehlt', 'Für diese Stücke braucht es einen Gesellen.');
   }
 
@@ -461,7 +631,14 @@ export class Game {
       }
       if (agent.role === 'knecht') this.updateCarter(agent, hours);
       else if (agent.role === 'geselle' || agent.role === 'lehrling') this.updateCraftsman(agent, hours);
+      else if (agent.role === 'zimmermann') this.updateBuilder(agent, hours);
       else if (s.tick >= agent.until) this.decideCitizen(agent, hours);
+    }
+    const build = s.workshop.build;
+    if (build && isWorkTime(hours) && ++build.progress >= build.need) this.finishBuild();
+    // Zimmerleute ohne Baustelle gehen nach Hause und verschwinden dort aus dem Spiel
+    if (!s.workshop.build && s.agents.some((a) => a.role === 'zimmermann' && a.inside)) {
+      s.agents = s.agents.filter((a) => !(a.role === 'zimmermann' && a.inside));
     }
     if (s.tick % 30 === 0 && isWorkTime(hours)) this.watchWorkshop();
   }
@@ -717,13 +894,14 @@ export class Game {
   private obstacle(order: Order, agent: Agent): Obstacle | null {
     const s = this.state;
     const recipe = RECIPE[order.recipe];
+    if (!this.unlocked(recipe.id)) return 'gesperrt';
     if (recipe.master && agent.role !== 'geselle') return 'meister';
     const running = s.agents.filter((a) => a.job?.order === order.id).length;
     if (order.total > 0 && order.done + running >= order.total) return 'vergeben';
     const inputs = Object.entries(recipe.inputs) as [GoodId, number][];
     if (inputs.some(([good, n]) => s.storage[good] < n)) return 'material';
     const after = this.storageWeight - weightOf(recipe.inputs) + GOOD[recipe.output].weight * recipe.amount;
-    return after > STORAGE_CAPACITY ? 'lager' : null;
+    return after > this.storageCapacity ? 'lager' : null;
   }
 
   /** Erster Auftrag im Buch, den die Figur beherrscht und für den Material und Lagerplatz da sind. */
@@ -733,7 +911,7 @@ export class Game {
     if (!order) return null;
     const recipe = RECIPE[order.recipe];
     for (const [good, n] of Object.entries(recipe.inputs) as [GoodId, number][]) s.storage[good] -= n;
-    return { order: order.id, recipe: recipe.id, progress: 0, need: recipe.hours * TICKS_PER_HOUR };
+    return { order: order.id, recipe: recipe.id, progress: 0, need: Math.round(this.hoursFor(recipe.id) * TICKS_PER_HOUR) };
   }
 
   // ------------------------------------------------------------ Karren

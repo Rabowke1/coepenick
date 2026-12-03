@@ -3,7 +3,7 @@ import { createLayout } from '../world/layout.js';
 import { GOOD, GOODS } from './goods.ts';
 import * as market from './market.ts';
 import { DOOR } from './nav.ts';
-import { CART_CAPACITY, Game, TICKS_PER_HOUR, dateOf, isWorkTime } from './game.ts';
+import { CART_CAPACITY, Game, TICKS_PER_DAY, TICKS_PER_HOUR, dateOf, isWorkTime } from './game.ts';
 
 const world = createLayout();
 const run = (game: Game, hours: number) => {
@@ -125,7 +125,9 @@ describe('Tageslauf', () => {
     expect(game.workshopStatus().problem).toBeNull();
 
     game.state.orders = [];
-    game.addOrder('truhe', 1);
+    expect(game.addOrder('truhe', 1)).toMatch(/Leimküche/);
+    game.state.workshop.fittings.push('leimkueche');
+    expect(game.addOrder('truhe', 1)).toBeNull();
     for (const agent of game.craftsmen.filter((a) => a.role === 'geselle')) game.dismiss(agent.id);
     game.craftsmen.forEach((a) => (a.job = null));
     expect(game.workshopStatus().problem?.short).toBe('Geselle fehlt');
@@ -136,6 +138,7 @@ describe('Tageslauf', () => {
   it('nimmt Lehrlingen die Meisterstücke nicht ab', () => {
     const game = Game.create(world);
     game.state.orders = [];
+    game.state.workshop.fittings.push('leimkueche');
     game.addOrder('truhe', 0);
     game.state.storage.bretter = 40;
     game.state.storage.eisenbeschlag = 5;
@@ -143,6 +146,117 @@ describe('Tageslauf', () => {
     const [geselle, lehrling] = game.craftsmen;
     expect(geselle.job?.recipe).toBe('truhe');
     expect(lehrling.job).toBeNull();
+  });
+});
+
+describe('Ausbau', () => {
+  const rich = (game: Game) => {
+    game.state.money = 5000;
+    Object.assign(game.state.storage, { bretter: 60, eichenholz: 30, eisenbeschlag: 10 });
+  };
+  const finish = (game: Game) => {
+    for (let i = 0; i < 20 * TICKS_PER_DAY && game.state.workshop.build; i++) game.tick();
+  };
+
+  it('beginnt mit der kleinen Werkstatt: zwei Arbeitsplätze, ohne Truhe und Schrank', () => {
+    const game = Game.create(world);
+    expect(game.state.workshop).toEqual({ level: 1, fittings: [], build: null });
+    expect(game.workplaces).toBe(2);
+    expect(game.storageCapacity).toBe(160);
+    expect(game.unlocked('schemel') && game.unlocked('tisch') && game.unlocked('bretter')).toBe(true);
+    expect(game.unlocked('truhe') || game.unlocked('schrank')).toBe(false);
+    expect(game.hire('geselle')).toMatch(/Ausbau/);
+  });
+
+  it('baut mit Zimmerleuten bei Tag zur nächsten Stufe aus', () => {
+    const game = Game.create(world);
+    expect(game.upgrade()).toMatch(/Es fehlen .*Groschen/);
+    rich(game);
+    const money = game.state.money;
+    expect(game.upgrade()).toBeNull();
+    expect(game.state.money).toBe(money - 450);
+    expect(game.state.storage.bretter).toBe(40);
+    expect(game.upgrade()).toMatch(/schon gebaut/);
+    const builders = () => game.state.agents.filter((a) => a.role === 'zimmermann');
+    expect(builders()).toHaveLength(2);
+    expect(game.staff.some((a) => a.role === 'zimmermann')).toBe(false);
+
+    runUntil(game, 10);
+    expect(builders().every((a) => a.act === 'arbeitet' && !a.inside)).toBe(true);
+    expect(game.buildProgress()).toBeGreaterThan(0.1);
+    runUntil(game, 2);
+    const night = game.buildProgress();
+    run(game, 3);
+    expect(game.buildProgress()).toBe(night); // nachts ruht die Baustelle
+
+    finish(game);
+    expect(game.state.workshop.level).toBe(2);
+    expect(game.workplaces).toBe(4);
+    expect(game.storageCapacity).toBe(260);
+    run(game, 24);
+    expect(builders()).toHaveLength(0);
+    expect(game.hire('geselle')).toBeNull();
+    expect(game.craftsmen.map((a) => a.slot).sort()).toEqual([0, 1, 2]);
+    expect(game.state.log.some((entry) => entry.text.includes('jetzt eine Tischlerei'))).toBe(true);
+  });
+
+  it('schaltet mit der Ausstattung neue Waren frei', () => {
+    const game = Game.create(world);
+    rich(game);
+    expect(game.install('leimkueche')).toMatch(/erst in die Tischlerei/);
+    expect(game.install('schnitzbank')).toBeNull();
+    expect(game.install('holzschuppen')).toMatch(/schon gebaut/);
+    finish(game);
+    expect(game.state.workshop.fittings).toEqual(['schnitzbank']);
+    expect(game.addOrder('holzgeschirr', 2)).toBeNull();
+
+    expect(game.install('holzschuppen')).toBeNull();
+    finish(game);
+    expect(game.storageCapacity).toBe(240);
+    expect(game.freeSlots).toBe(0);
+    expect(game.install('spannsaege')).toMatch(/Ausbau schafft Platz/);
+
+    game.state.orders = [];
+    game.addOrder('holzgeschirr', 1);
+    game.state.storage.kiefernholz = 3;
+    game.craftsmen.forEach((a) => (a.job = null));
+    const before = game.state.storage.holzgeschirr;
+    runUntil(game, 9);
+    runUntil(game, 13.5);
+    expect(game.state.storage.holzgeschirr).toBe(before + 6);
+
+    game.uninstall('holzschuppen');
+    expect(game.freeSlots).toBe(1);
+    expect(game.install('spannsaege')).toBeNull();
+    finish(game);
+    expect(game.hoursFor('bretter')).toBeCloseTo(1.125);
+  });
+
+  it('meldet fehlende Ausstattung als Grund für den Stillstand', () => {
+    const game = Game.create(world);
+    game.state.orders = [];
+    game.state.workshop.fittings.push('leimkueche');
+    game.addOrder('truhe', 0);
+    game.state.workshop.fittings = [];
+    game.craftsmen.forEach((a) => (a.job = null));
+    expect(game.workshopStatus().problem).toEqual({ short: 'Ausstattung fehlt', text: 'Es fehlt die Ausstattung: Leimküche.' });
+  });
+
+  it('kommt bis zur Meisterschreinerei mit sechs Arbeitsplätzen', () => {
+    const game = Game.create(world);
+    rich(game);
+    game.upgrade();
+    finish(game);
+    rich(game);
+    expect(game.upgrade()).toBeNull();
+    finish(game);
+    expect(game.stage.name).toBe('Meisterschreinerei');
+    expect(game.workplaces).toBe(6);
+    expect(game.upgrade()).toMatch(/voll ausgebaut/);
+    for (let i = 0; i < 4; i++) game.hire(i % 2 ? 'lehrling' : 'geselle');
+    expect(game.craftsmen).toHaveLength(6);
+    runUntil(game, 10);
+    expect(game.craftsmen.every((a) => a.node === game.nav.yard[['hobelbank', 'saegebock', 'halle1', 'halle2', 'tisch', 'stapel'][a.slot]] || a.inside)).toBe(true);
   });
 });
 

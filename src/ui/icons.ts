@@ -14,6 +14,29 @@ const PATHS: Record<string, string> = {
     '<path d="M3.500 11h17v8.500h-17z" class="f"/><path d="M3.500 11c0-3 2-5 4-5h9c2 0 4 2 4 5"/><path d="M7.500 6.200V19.500M16.500 6.200v13.300"/><path d="M10.800 11h2.400v3.200h-2.400z"/>',
   schrank:
     '<path d="M5 3.500h14v16.500H5z" class="f"/><path d="M12 3.500V20M3.800 20h16.400M4 3.500h16M6.500 20v1.800M17.500 20v1.800"/><circle cx="10.300" cy="12" r=".7"/><circle cx="13.700" cy="12" r=".7"/>',
+  eichenbohlen:
+    '<path d="M3 9.500l12-3 6 2-12 3z" class="f"/><path d="M3 13.500l12-3 6 2-12 3z" class="f"/><path d="M6 9l1.500 2M10 8l1.500 2M14 7l1.500 2"/>',
+  holzgeschirr:
+    '<path d="M3 11h12c0 3.500-2.700 6-6 6s-6-2.500-6-6z" class="f"/><path d="M5 11c0-1 1.800-1.800 4-1.800s4 .8 4 1.800"/><path d="M16 17L21 5"/><ellipse cx="21.200" cy="4.600" rx="1.300" ry="2" class="f"/>',
+  lehnstuhl:
+    '<path d="M6 3.500h3v9H6z" class="f"/><path d="M6 12.500h11v2.500H6z" class="f"/><path d="M7 15l-.500 6M16 15l.500 6M6.500 18.500h10M17 12.500v-3"/>',
+  bettstatt:
+    '<path d="M3 8v12M21 13v7M3 13h18v4H3z" class="f"/><path d="M3 8h4v5H3z" class="f"/><path d="M8 13c0-1.500 1-2.200 2.500-2.200S13 11.500 13 13"/>',
+  kunstkaestchen:
+    '<path d="M4 10h16v9H4z" class="f"/><path d="M4 10l2-3.500h12l2 3.500"/><path d="M12 12l1.500 2-1.500 2-1.500-2z"/><path d="M7 14.500h2M15 14.500h2"/>',
+  chorgestuehl:
+    '<path d="M4 21V9c0-3 1.600-5.500 4-5.500S12 6 12 9c0-3 1.600-5.500 4-5.500S20 6 20 9v12" class="f"/><path d="M4 15h16M8 9v6M16 9v6"/>',
+  ausbau:
+    '<path d="M4 20l9-9" stroke-width="2.200"/><path d="M11 5.500l4-2.500 5 5-2.500 4-2-.500-3.500-3.500z" class="f"/><path d="M3 21h8"/>',
+  spannsaege: '<path d="M4 4v16M20 4v16M4 12h16" stroke-width="1.800"/><path d="M5 4.500l14 0M5 19.500h14" class="f"/><path d="M6 19.500l1-1.500 1 1.500 1-1.500 1 1.500 1-1.500 1 1.500 1-1.500 1 1.500 1-1.500 1 1.500"/>',
+  schnitzbank: '<path d="M3 15h14v2H3z" class="f"/><path d="M5 17l-1 4M15 17l1 4M13 15l3-6h2v2.500"/><path d="M7 11l7-2" stroke-width="2"/>',
+  holzschuppen: '<path d="M3 9l18-3v2.500L3 11.500z" class="f"/><path d="M4 11v9M20 8v12"/><circle cx="8" cy="17" r="2" class="f"/><circle cx="12.500" cy="17" r="2" class="f"/><circle cx="10.200" cy="13.700" r="2" class="f"/><circle cx="17" cy="17" r="2" class="f"/>',
+  leimkueche: '<path d="M6 10h12l-1.500 7h-9z" class="f"/><path d="M12 3v7M7 21l2-4M17 21l-2-4"/><path d="M9 21c0-1.500 1.300-2 3-2s3 .5 3 2" class="f"/>',
+  drechselbank: '<path d="M3 13h18v2.500H3z" class="f"/><path d="M5 15.500L4 21M19 15.500l1 5.500M6 9h3v4H6zM15 9h3v4h-3z"/><path d="M9 10.500h6" stroke-width="2.400"/><path d="M4 4l16-1"/>',
+  trockenboden: '<path d="M3 9l9-5 9 5" class="f"/><path d="M5 9v12M19 9v12"/><path d="M6 12h12M6 15h12M6 18h12" stroke-width="1.800"/>',
+  saegegrube: '<path d="M2 17h20v4H2z" class="f"/><path d="M4 13h16" stroke-width="3"/><path d="M12 3v18" stroke-width="1.800"/><path d="M9.500 3h5"/>',
+  intarsientisch: '<path d="M3 9h18v3H3z" class="f"/><path d="M5 12v9M19 12v9"/><path d="M12 3l1.200 2.300 2.500.2-2 1.600.7 2.400L12 8.300 9.600 9.500l.7-2.400-2-1.600 2.500-.2z" class="f"/>',
+  bildschnitzerei: '<path d="M5 21V10c0-3.500 3-6.500 7-6.500s7 3 7 6.500v11z" class="f"/><path d="M9 21v-8c0-2 1.300-3.500 3-3.500s3 1.500 3 3.500v8"/>',
   muenze: '<circle cx="12" cy="12" r="8.500" class="f"/><circle cx="12" cy="12" r="5.800"/><path d="M12 8.500v7M8.500 12h7"/>',
   karren: '<path d="M2.500 6.500h13.500v6H2.500z" class="f"/><circle cx="9" cy="16" r="4.200"/><path d="M9 11.800v8.400M4.800 16h8.400M16 12l6-2.500"/>',
   hobel: '<path d="M2.500 17h19v-3.500h-4.500l-2-5h-5l-1.200 5H2.500z" class="f"/><path d="M12.500 8.500L11 13.500M17 13.500c.200-2 1.500-3 3.200-2.600"/>',

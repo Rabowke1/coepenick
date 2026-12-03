@@ -2,6 +2,7 @@
 // Bewuchs – dazu Leben: Fensterlicht, Schornsteinrauch, Vögel, schaukelnde Kähne.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { FITTINGS } from '../sim/workshop.ts';
 import { createLayout, MARKET, RATHAUS, WELL } from './layout.js';
 import { heightAt, TOWN_HEIGHT, WATER_LEVEL } from './terrain.js';
 
@@ -10,7 +11,12 @@ const MODELS = [
   'buildings/handwerkerhaus', 'buildings/scheune', 'buildings/rathaus', 'buildings/tischlerei',
   'props/marktstand', 'props/brunnen', 'props/kahn', 'props/steg',
   'nature/laubbaum', 'nature/kiefer', 'nature/busch',
+  // Ausbau der Tischlerei
+  'buildings/tischlerei_meister', 'buildings/werkhalle', 'props/geruest_halle', 'props/geruest_haus', 'props/baustoff',
+  ...FITTINGS.map((f) => `ausstattung/${f.id}`),
 ];
+/** Schornstein der Meisterschreinerei (Stufe III) in Modellkoordinaten; das Haus ist höher als in Stufe I */
+const MASTER_CHIMNEY = [-0.26, 12.14, -3.02];
 const WINDOW_GLOW = new THREE.Color(1.0, 0.56, 0.22).multiplyScalar(3.2);
 const SMOKE_PER_CHIMNEY = 12;
 
@@ -71,6 +77,65 @@ function instantiate(scene, gltf, items, { tint = null, glow = false } = {}) {
     scene.add(mesh);
   });
   return glowAttribute;
+}
+
+/**
+ * Tischlerei mit allen Ausbauteilen. Jedes Teil steht als eigene Gruppe am
+ * Ursprung der Werkstatt (Halle, Häuser, Gerüste) oder an seinem Platz
+ * (Ausstattung, siehe sim/workshop.ts); set() blendet ein und aus.
+ */
+function createWorkshop(scene, models, workshop, ground, homes) {
+  const cos = Math.cos(workshop.rotation);
+  const sin = Math.sin(workshop.rotation);
+  const place = (x, z) => [workshop.x + x * cos + z * sin, ground, workshop.z - x * sin + z * cos];
+  const part = (name, x = 0, z = 0, rotation = 0, lit = false) => {
+    const group = new THREE.Group();
+    group.visible = false;
+    scene.add(group);
+    const glow = instantiate(group, models[name], [{ position: place(x, z), rotation: workshop.rotation + rotation, color: workshop.color }], {
+      tint: 'putz', glow: lit,
+    });
+    if (lit) homes.push({ glow, index: 0, level: 0, lightsOn: workshop.lightsOn, bedtime: workshop.bedtime });
+    return group;
+  };
+  const houses = [part('tischlerei', 0, 0, 0, true), null, part('tischlerei_meister', 0, 0, 0, true)];
+  const hall = part('werkhalle');
+  const scaffolds = { 2: part('geruest_halle'), 3: part('geruest_haus') };
+  const fittings = Object.fromEntries(FITTINGS.map((f) => [f.id, part(f.id, f.spot[0], f.spot[1], f.spot[2])]));
+  // Baustoff steht am Weltursprung und wird mit seiner Gruppe an den Bauplatz geschoben
+  const material = new THREE.Group();
+  material.visible = false;
+  scene.add(material);
+  instantiate(material, models.baustoff, [{ position: [0, ground, 0] }]);
+  const [cx, cy, cz] = MASTER_CHIMNEY;
+  const masterChimney = [workshop.x + cx * cos + cz * sin, ground + cy, workshop.z - cx * sin + cz * cos];
+
+  let key = '';
+  return {
+    /** Liefert die neue Schornsteinposition, wenn das Haus gewechselt hat, sonst null. */
+    set(state) {
+      const build = state.build;
+      const next = `${state.level}|${state.fittings.join(',')}|${build ? `${build.kind}:${build.target}` : ''}`;
+      if (next === key) return null;
+      const levelChanged = key.split('|')[0] !== String(state.level);
+      key = next;
+      houses[0].visible = state.level < 3;
+      houses[2].visible = state.level >= 3;
+      hall.visible = state.level >= 2;
+      for (const [level, group] of Object.entries(scaffolds)) group.visible = build?.kind === 'stufe' && build.target === Number(level);
+      for (const fitting of FITTINGS) fittings[fitting.id].visible = state.fittings.includes(fitting.id);
+      material.visible = build?.kind === 'ausstattung';
+      if (material.visible) {
+        // Baustoff neben den künftigen Platz, zur Seite des Wegknotens hin versetzt
+        const [x, z, rotation] = FITTINGS.find((f) => f.id === build.target).spot;
+        const [wx, , wz] = place(x + Math.sin(rotation) * 0.4, z + Math.cos(rotation) * 0.4);
+        material.position.set(wx, 0, wz);
+        material.rotation.y = workshop.rotation + rotation;
+      }
+      if (!levelChanged) return null;
+      return state.level >= 3 ? masterChimney : workshop.chimney;
+    },
+  };
 }
 
 /** Unverformte Quader als Instanzen: [x, y, z, rotation, sx, sy, sz, Farbe]. */
@@ -283,14 +348,7 @@ export async function createTown(scene) {
     scene, models.rathaus, [{ position: [RATHAUS.x, ground, RATHAUS.z], rotation: RATHAUS.rotation }], { glow: true },
   );
   homes.push({ glow: rathausGlow, index: 0, level: 0, lightsOn: 0.1, bedtime: 23.5 });
-  for (const workshop of layout.workshops) {
-    const glow = instantiate(
-      scene, models[workshop.kind],
-      [{ position: [workshop.x, ground, workshop.z], rotation: workshop.rotation, color: workshop.color }],
-      { tint: 'putz', glow: true },
-    );
-    homes.push({ glow, index: 0, level: 0, lightsOn: workshop.lightsOn, bedtime: workshop.bedtime });
-  }
+  const workshop = createWorkshop(scene, models, layout.workshops[0], ground, homes);
 
   // Markt: Brunnen und Stände
   instantiate(scene, models.brunnen, [{ position: [WELL.x, TOWN_HEIGHT + 0.07, WELL.z], rotation: 0.4 }]);
@@ -361,6 +419,12 @@ export async function createTown(scene) {
 
   const smoke = createSmoke([...layout.houses, ...layout.workshops].map((b) => b.chimney).filter(Boolean));
   scene.add(smoke);
+  /** Rauch der Werkstatt (die letzten Teilchen) an einen anderen Schornstein setzen */
+  const moveWorkshopSmoke = ([x, y, z]) => {
+    const position = smoke.geometry.attributes.position;
+    for (let i = position.count - SMOKE_PER_CHIMNEY; i < position.count; i++) position.setXYZ(i, x, y, z);
+    position.needsUpdate = true;
+  };
   const birds = createBirds([
     { x: 0, z: 10, radius: 45, height: 30, count: 9 },
     { x: 30, z: -62, radius: 30, height: 14, count: 6 },
@@ -373,6 +437,14 @@ export async function createTown(scene) {
 
   return {
     layout,
+    /**
+     * Zeigt die Tischlerei im Ausbaustand der Simulation (GameState.workshop):
+     * Haus der Stufe, Werkhalle, Gerüste, eingebaute Ausstattung, Baustoff an der künftigen.
+     */
+    setWorkshop(state) {
+      const moved = workshop.set(state);
+      if (moved) moveWorkshopSmoke(moved);
+    },
     /** Für die Größe der Rauchpartikel: Höhe des Zeichenpuffers und Blickwinkel der Kamera. */
     setViewport(height, fovDegrees) {
       smoke.material.uniforms.uScale.value = height / (2 * Math.tan(THREE.MathUtils.degToRad(fovDegrees) / 2));

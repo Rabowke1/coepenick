@@ -14,7 +14,11 @@ const JETTY = { x: 4, z: -46.5 };
 // Werkstätten der spielbaren Berufe: fester Platz, eigenes Modell.
 // w/d = Grundstück, chimney in Modellkoordinaten (Vorderseite +z).
 export const WORKSHOPS = [
-  { kind: 'tischlerei', name: 'Tischlerei', x: 50, z: -5, rotation: 0, w: 12.6, d: 13, chimney: [-0.46, 9.29, -2.86] },
+  // lot: Grundstück relativ zum Haus – links Seitenhof und Werkhalle, dahinter der Hinterhof (siehe sim/workshop.ts)
+  {
+    kind: 'tischlerei', name: 'Tischlerei', x: 50, z: -5, rotation: 0, w: 12.6, d: 13, chimney: [-0.46, 9.29, -2.86],
+    lot: { x: -3.35, z: -1.75, w: 19.3, d: 16.5 },
+  },
 ];
 
 // Straßen als Linienzüge [x, z] mit Breite in Metern
@@ -101,7 +105,10 @@ export function createLayout(seed = 1232) {
 
   // Werkstätten zuerst – die übrige Bebauung weicht ihnen aus
   const workshops = WORKSHOPS.map((def) => {
-    const footprint = box(def.x, def.z, def.w, def.d, def.rotation);
+    const cos0 = Math.cos(def.rotation);
+    const sin0 = Math.sin(def.rotation);
+    const { lot } = def;
+    const footprint = box(def.x + lot.x * cos0 + lot.z * sin0, def.z - lot.x * sin0 + lot.z * cos0, lot.w, lot.d, def.rotation);
     occupied.push(footprint);
     const [cx, cy, cz] = def.chimney;
     const cos = Math.cos(def.rotation);

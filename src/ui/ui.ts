@@ -9,16 +9,17 @@
 import { GOOD, GOODS, RECIPE, RECIPES, weightOf, type Amounts, type GoodId, type RecipeId } from '../sim/goods.ts';
 import * as market from '../sim/market.ts';
 import {
-  CART_CAPACITY, HIRE, MARKET_CLOSE, MARKET_OPEN, MAX_CRAFTSMEN, STORAGE_CAPACITY, TICKS_PER_DAY, WORK_SHIFTS,
+  CART_CAPACITY, HIRE, MARKET_CLOSE, MARKET_OPEN, TICKS_PER_DAY, WORK_SHIFTS,
   clockOf, dateOf, isWorkTime, type Game, type TripPhase,
 } from '../sim/game.ts';
+import { FITTING, FITTINGS, ROMAN, STAGES, type Cost, type FittingId } from '../sim/workshop.ts';
 import { icon } from './icons.ts';
 import './style.css';
 
 export type Place = 'tischlerei' | 'markt';
 /** Schilder in der Szene: die Gebäude und der Karren */
 export type Anchor = Place | 'karren';
-type Tab = 'auftraege' | 'lager' | 'gesinde' | 'karren';
+type Tab = 'auftraege' | 'lager' | 'gesinde' | 'karren' | 'ausbau';
 type Value = string | number | boolean;
 
 export interface Host {
@@ -47,7 +48,10 @@ const TABS: [Tab, string, string][] = [
   ['lager', 'lager', 'Lager'],
   ['gesinde', 'person', 'Gesinde'],
   ['karren', 'karren', 'Karren'],
+  ['ausbau', 'ausbau', 'Ausbau'],
 ];
+/** Arbeitsstunden an einem Tag (zwei Schichten) – für die Bauzeit in Arbeitstagen */
+const WORK_HOURS_PER_DAY = WORK_SHIFTS.reduce((sum, [from, to]) => sum + to - from, 0);
 const ROLE_NAMES: Record<string, string> = { geselle: 'Geselle', lehrling: 'Lehrling', knecht: 'Knecht' };
 const TRIP_SIGN: Record<TripPhase, string> = {
   wartet: 'wartet', laden: 'lädt auf', hin: 'zum Markt', handel: 'am Markt', zurueck: 'heimwärts', abladen: 'lädt ab',
@@ -58,6 +62,7 @@ const number = (n: number) => Math.round(n).toLocaleString('de-DE');
 const duration = (hours: number) => `${Number.isInteger(hours) ? hours : `${Math.floor(hours)}½`} Std.`;
 const listing = (amounts: Amounts) =>
   GOODS.filter((g) => (amounts[g.id] ?? 0) > 0).map((g) => `${amounts[g.id]} ${g.name}`).join(', ');
+const price = (cost: Cost) => [cost.money > 0 ? `${number(cost.money)} Gr.` : '', listing(cost.goods)].filter(Boolean).join(', ');
 
 export class Interface {
   private root: HTMLElement;
@@ -76,6 +81,8 @@ export class Interface {
   private toastTimer = 0;
   private armed = 0;
   private lastRefresh = 0;
+  /** Abbau einer Ausstattung will zweimal geklickt sein */
+  private armedRemoval: { id: string; until: number } | null = null;
 
   constructor(private host: Host) {
     this.root = document.getElementById('ui')!;
@@ -108,7 +115,9 @@ export class Interface {
         <header><h2>Übersicht</h2><button class="klein" data-do="overview-toggle" title="Übersicht ein- und ausklappen">${icon('auf')}</button></header>
         <ul class="liste">
           <li data-do="shop-show" title="Werkstatt zeigen und öffnen">${icon('hobel')}
-            <div class="text"><b>Tischlerei</b><small data-t="ov.shop" data-class="ov.shop.tone"></small></div>
+            <div class="text"><b>Tischlerei</b><small data-t="ov.shop" data-class="ov.shop.tone"></small>
+              <small data-t="ov.build" data-hide="ov.nobuild"></small>
+              <div class="balken gruen" data-hide="ov.nobuild"><i data-w="ov.build.fill"></i></div></div>
             <span class="warnung" data-hide="ws.ok">!</span></li>
           <li data-do="cart-order" title="Befehle für den Karren">${icon('karren')}
             <div class="text"><b>Karren</b><small data-t="ov.cart"></small><small data-t="ov.cargo" data-hide="ov.nocargo"></small>
@@ -197,6 +206,7 @@ export class Interface {
       this.panel, this.tab,
       s.orders.map((o) => o.id).join(','),
       game.staff.map((a) => a.id).join(','),
+      s.workshop.level, s.workshop.fittings.join(','), s.workshop.build ? `${s.workshop.build.kind}:${s.workshop.build.target}` : '',
     ].join('|');
     if (structure !== this.structure) {
       this.structure = structure;
@@ -280,7 +290,19 @@ export class Interface {
       case 'tab': this.tab = arg as Tab; break;
       case 'log-toggle': this.chronicle.classList.toggle('zu'); break;
 
-      case 'order-add': game.addOrder(arg as RecipeId, step === 5 ? 5 : 1); break;
+      case 'order-add': this.report(game.addOrder(arg as RecipeId, step === 5 ? 5 : 1)); break;
+
+      case 'upgrade': this.report(game.upgrade()); break;
+      case 'install': this.report(game.install(arg as FittingId)); break;
+      case 'uninstall':
+        if (this.armedRemoval?.id === arg && performance.now() < this.armedRemoval.until) {
+          this.armedRemoval = null;
+          game.uninstall(arg as FittingId);
+        } else {
+          this.armedRemoval = { id: arg, until: performance.now() + 4000 };
+          this.flash(`Noch einmal klicken, um ${FITTING[arg as FittingId].name} abzubauen – ohne Erstattung.`);
+        }
+        break;
       case 'order-more': if (order && order.total > 0) game.setOrderTotal(order.id, order.total + step); break;
       case 'order-less': if (order && order.total > 0) game.setOrderTotal(order.id, Math.max(order.done + 1, order.total - step)); break;
       case 'order-endless': if (order) game.setOrderTotal(order.id, order.total === 0 ? order.done + 1 : 0); break;
@@ -342,6 +364,7 @@ export class Interface {
       if (this.tab === 'lager') this.storageValues(game, v);
       if (this.tab === 'gesinde') this.staffValues(game, v);
       if (this.tab === 'karren') this.cartValues(game, v);
+      if (this.tab === 'ausbau') this.upgradeValues(game, v);
     }
     return v;
   }
@@ -359,6 +382,10 @@ export class Interface {
       : shop.working === 0 ? 'nimmt die Arbeit auf'
       : `${shop.working} von ${shop.craftsmen} bei der Arbeit`;
     v['ov.shop.tone'] = shop.problem ? 'schlecht' : '';
+    const build = game.state.workshop.build;
+    v['ov.nobuild'] = build === null;
+    v['ov.build'] = build ? `im Bau: ${this.buildName(build.kind, build.target)} · ${Math.floor(game.buildProgress() * 100)} %` : '';
+    v['ov.build.fill'] = game.buildProgress() * 100;
 
     const trip = game.state.trip;
     const loaded = trip !== null && weightOf(trip.cargo) > 0;
@@ -369,6 +396,30 @@ export class Interface {
     v['ov.progress'] = game.tripProgress() * 100;
     v['ov.follow'] = this.host.following();
     v['cs.text'] = trip ? TRIP_SIGN[trip.phase] : '';
+  }
+
+  private buildName(kind: 'stufe' | 'ausstattung', target: number | string): string {
+    return kind === 'stufe' ? `${STAGES[(target as number) - 1].name} (Stufe ${ROMAN[target as number]})` : FITTING[target as FittingId].name;
+  }
+
+  private upgradeValues(game: Game, v: Record<string, Value>): void {
+    const ws = game.state.workshop;
+    const build = ws.build;
+    v['b.fill'] = game.buildProgress() * 100;
+    v['b.text'] = build ? `${Math.floor(game.buildProgress() * 100)} % · ${isWorkTime(game.hours) ? 'die Zimmerleute sind bei der Arbeit' : 'die Baustelle ruht bis zum Morgen'}` : '';
+    const next = STAGES[ws.level];
+    if (next) {
+      const lacking = game.lacking(next.cost);
+      v['up.off'] = build !== null || lacking !== null;
+      v['up.note'] = build ? 'Erst muss der laufende Bau fertig werden.' : lacking ?? 'Alles beisammen – die Zimmerleute können anfangen.';
+      v['up.tone'] = !build && lacking ? 'hinweis schlecht' : 'hinweis';
+    }
+    for (const fitting of FITTINGS) {
+      const lacking = game.lacking(fitting.cost);
+      v[`f.off.${fitting.id}`] = build !== null || lacking !== null || game.freeSlots <= 0;
+      v[`f.note.${fitting.id}`] = build ? '' : game.freeSlots <= 0 ? 'kein Platz frei' : lacking ?? '';
+    }
+    v['slots'] = `${ws.fittings.length} von ${game.stage.slots} Plätzen belegt`;
   }
 
   private marketValues(game: Game, v: Record<string, Value>): void {
@@ -389,18 +440,19 @@ export class Interface {
   private orderValues(game: Game, v: Record<string, Value>): void {
     for (const order of game.state.orders) {
       const running = game.state.agents.filter((a) => a.job?.order === order.id).length;
+      const locked = !game.unlocked(order.recipe);
       v[`o.total.${order.id}`] = order.total === 0 ? '∞' : order.total;
       v[`o.endless.${order.id}`] = order.total === 0;
       v[`o.fixed.${order.id}`] = order.total === 0;
       v[`o.state.${order.id}`] = (order.total === 0 ? `${order.done} gefertigt` : `${order.done} von ${order.total} fertig`)
-        + (running > 0 ? ' · in Arbeit' : '');
+        + (running > 0 ? ' · in Arbeit' : '') + (locked ? ` · braucht ${FITTING[RECIPE[order.recipe].needs!].name}` : '');
     }
   }
 
   private storageValues(game: Game, v: Record<string, Value>): void {
     for (const good of GOODS) v[`s.${good.id}`] = game.state.storage[good.id];
-    v['s.text'] = `${game.storageWeight} / ${STORAGE_CAPACITY}`;
-    v['s.fill'] = (game.storageWeight / STORAGE_CAPACITY) * 100;
+    v['s.text'] = `${game.storageWeight} / ${game.storageCapacity}`;
+    v['s.fill'] = (game.storageWeight / game.storageCapacity) * 100;
   }
 
   private staffValues(game: Game, v: Record<string, Value>): void {
@@ -409,12 +461,13 @@ export class Interface {
       v[`w.progress.${agent.id}`] = agent.job ? (agent.job.progress / agent.job.need) * 100 : 0;
       v[`w.idle.${agent.id}`] = !agent.job;
     }
-    const full = game.craftsmen.length >= MAX_CRAFTSMEN;
+    const places = game.workplaces;
+    const full = game.craftsmen.length >= places;
     v['hire.geselle'] = full || game.state.money < HIRE.geselle.fee;
     v['hire.lehrling'] = full || game.state.money < HIRE.lehrling.fee;
     v['hire.note'] = full
-      ? 'Alle vier Arbeitsplätze sind besetzt.'
-      : `Noch ${MAX_CRAFTSMEN - game.craftsmen.length} von ${MAX_CRAFTSMEN} Arbeitsplätzen frei.`;
+      ? `Alle ${places} Arbeitsplätze sind besetzt.${game.state.workshop.level < STAGES.length ? ' Ein Ausbau der Werkstatt schafft Platz.' : ''}`
+      : `Noch ${places - game.craftsmen.length} von ${places} Arbeitsplätzen frei.`;
   }
 
   private cartValues(game: Game, v: Record<string, Value>): void {
@@ -467,8 +520,12 @@ export class Interface {
   private workshop(game: Game): string {
     const tabs = TABS.map(([tab, image, label]) =>
       `<button data-do="tab" data-arg="${tab}" data-on="tab.${tab}">${icon(image)}${label}</button>`).join('');
-    const sheet = { auftraege: () => this.orders(game), lager: () => this.storage(), gesinde: () => this.staff(game), karren: () => this.cart() }[this.tab]();
-    return this.frame('Tischlerei', 'deine Werkstatt an der Langen Gasse', `<nav class="reiter">${tabs}</nav><div class="blatt">${sheet}</div>`);
+    const sheet = {
+      auftraege: () => this.orders(game), lager: () => this.storage(), gesinde: () => this.staff(game), karren: () => this.cart(),
+      ausbau: () => this.upgrades(game),
+    }[this.tab]();
+    const stage = game.stage;
+    return this.frame(stage.name, `Stufe ${ROMAN[stage.level]}`, `<nav class="reiter">${tabs}</nav><div class="blatt">${sheet}</div>`);
   }
 
   private orders(game: Game): string {
@@ -489,11 +546,16 @@ export class Interface {
           <button class="klein" data-do="order-remove" data-arg="${id}" title="streichen">${icon('zu')}</button>
         </div></li>`;
     }).join('');
-    const recipes = RECIPES.map((recipe) => `<button class="rezept" data-do="order-add" data-arg="${recipe.id}" title="Auftrag anlegen (Umschalt: 5 Stück)">
+    const recipes = RECIPES.map((recipe) => {
+      const open = game.unlocked(recipe.id);
+      const needs = recipe.needs ? FITTING[recipe.needs] : null;
+      return `<button class="rezept${open ? '' : ' gesperrt'}" data-do="order-add" data-arg="${recipe.id}"
+          title="${open ? 'Auftrag anlegen (Umschalt: 5 Stück)' : `Braucht ${needs!.name} (Reiter Ausbau)`}">
         ${icon(recipe.output)}<b>${recipe.amount > 1 ? `${recipe.amount} ` : ''}${GOOD[recipe.output].name}</b>
-        <small>${listing(recipe.inputs)} · ${duration(recipe.hours)}</small>
-        ${recipe.master ? '<small class="meister">nur ein Geselle</small>' : ''}
-      </button>`).join('');
+        <small>${listing(recipe.inputs)} · ${duration(game.hoursFor(recipe.id))}</small>
+        ${open ? (recipe.master ? '<small class="meister">nur ein Geselle</small>' : '') : `<small class="schloss">braucht ${needs!.name}</small>`}
+      </button>`;
+    }).join('');
     return `
       <p class="warnzeile" data-hide="ws.ok"><span class="warnung">!</span><span data-t="ws.long"></span></p>
       <p>Das Gesinde arbeitet das Buch von oben nach unten ab: Jeder nimmt den ersten Auftrag, für den Material im Lager liegt. Wer nichts zu tun hat, bleibt im Haus.</p>
@@ -558,6 +620,52 @@ export class Interface {
       <div class="fuss" data-hide="p.nodaily"><p class="hinweis" style="flex:1" data-t="p.daily"></p>
         <button class="knopf blass" data-do="daily-cancel">Dauerbefehl aufheben</button></div>
       <p class="hinweis">Der Knecht fährt nur bei Tag: Aufbruch zwischen ${MARKET_OPEN} und 17 Uhr, sonst am nächsten Morgen.</p>`;
+  }
+
+  private upgrades(game: Game): string {
+    const ws = game.state.workshop;
+    const build = ws.build;
+    const seals = STAGES.map((stage) => {
+      const state = stage.level <= ws.level ? 'fertig' : build?.kind === 'stufe' && build.target === stage.level ? 'bau' : '';
+      return `<div class="stufe ${state}"><span class="siegel">${ROMAN[stage.level]}</span><b>${stage.name}</b>
+        <small>${stage.workplaces} Arbeitsplätze · Lager ${stage.storage} · ${stage.slots} Plätze für Ausstattung</small></div>`;
+    }).join('<i class="kette"></i>');
+    const running = build ? `<div class="bau">
+        <b>Im Bau: ${this.buildName(build.kind, build.target)}</b>
+        <div class="balken gruen"><i data-w="b.fill"></i></div><small data-t="b.text"></small></div>` : '';
+
+    const next = STAGES[ws.level];
+    const offer = next && !(build?.kind === 'stufe') ? `<div class="angebot">${icon('ausbau')}
+        <div class="text"><b>Ausbau zur ${next.name}</b>
+          <small>${next.look}.</small>
+          <small>Kosten: ${price(next.cost)} · Bauzeit ${Math.round(next.hours / WORK_HOURS_PER_DAY)} Arbeitstage</small>
+          <small data-t="up.note" data-class="up.tone"></small></div>
+        <button class="knopf siegel" data-do="upgrade" data-off="up.off">Ausbauen</button></div>` : '';
+
+    const groups = STAGES.map((stage) => {
+      const rows = FITTINGS.filter((f) => f.stage === stage.level).map((fitting) => {
+        const id = fitting.id;
+        const installed = ws.fittings.includes(id);
+        const building = build?.kind === 'ausstattung' && build.target === id;
+        const locked = ws.level < fitting.stage;
+        const action = installed
+          ? `<button class="knopf blass" data-do="uninstall" data-arg="${id}" title="Abbauen gibt den Platz frei, ohne Erstattung">abbauen</button>`
+          : building ? '<span class="marke">im Bau</span>'
+          : locked ? `<span class="marke">ab Stufe ${ROMAN[fitting.stage]}</span>`
+          : `<button class="knopf" data-do="install" data-arg="${id}" data-off="f.off.${id}">einbauen</button>`;
+        const detail = installed ? '<small class="gut">eingebaut</small>'
+          : `<small>${price(fitting.cost)} · ${fitting.hours} Std. Bauzeit</small>${locked || building ? '' : `<small class="schlecht" data-t="f.note.${id}"></small>`}`;
+        return `<li class="${installed ? 'eingebaut' : locked ? 'zu' : ''}">${icon(id)}
+          <div class="text"><b>${fitting.name}</b><small>${fitting.effect}</small>${detail}</div>${action}</li>`;
+      }).join('');
+      return `<h3>Stufe ${ROMAN[stage.level]} · ${stage.name}</h3><ul class="liste ausstattung">${rows}</ul>`;
+    }).join('');
+
+    return `
+      <div class="stufen">${seals}</div>
+      ${running}${offer}
+      <p class="hinweis"><span data-t="slots"></span>. Jede Ausstattung steht sichtbar am Haus und schaltet eine Ware frei oder erleichtert eine Arbeit. Gebaut wird nur bei Tag, immer eins nach dem anderen.</p>
+      ${groups}`;
   }
 
   private marketplace(): string {

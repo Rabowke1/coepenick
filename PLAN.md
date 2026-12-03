@@ -13,7 +13,7 @@ Konsolenfehler) und mit automatischen Tests der Simulation:
 
 | Baustein | Stand |
 | --- | --- |
-| Asset-Pipeline: Blender ohne Oberfläche hinter eigenem MCP-Server | läuft, 18 Modelle gebaut |
+| Asset-Pipeline: Blender ohne Oberfläche hinter eigenem MCP-Server | läuft, 32 Modelle gebaut |
 | Fluss: Spiegelung, Lichtbrechung, Tiefenfärbung, Strömung, Ufergischt | läuft |
 | Tag-Nacht-Wechsel: Sonnen- und Mondbahn, Wolken, Dämmerung, Sterne | läuft |
 | Stadt: Stadtplan aus Straßenzügen, rund 90 Häuser in sechs Varianten | läuft |
@@ -29,6 +29,8 @@ Konsolenfehler) und mit automatischen Tests der Simulation:
 | Übersicht für Werkstatt und Fuhrwerk, Fahrweg der Fuhre auf der Karte, Kamera folgt dem Karren | läuft |
 | Warnzeichen an stillstehenden Werkstätten; Gesinde steht nur mit Arbeit vor dem Haus | läuft |
 | Ladebildschirm, Karte mit WASD und Pfeiltasten verschieben | läuft |
+| Kamera kehrt beim Verlassen eines Gebäudes an die gemerkte Stelle zurück | läuft |
+| Ausbau der Tischlerei: drei Stufen, neun Ausstattungen, 14 Waren, Baustelle mit Gerüst und Zimmerleuten | läuft |
 | Texturen, Ton, weitere Berufe, Konkurrenz | offen |
 
 ![Stadt am Vormittag](docs/stadt.jpg)
@@ -38,6 +40,8 @@ Konsolenfehler) und mit automatischen Tests der Simulation:
 ![Oberfläche mit Auftragsbuch](docs/oberflaeche.jpg)
 ![Der Knecht bringt Ware zum Markt](docs/karrenfahrt.jpg)
 ![Fahrweg der Fuhre und Übersicht](docs/fahrweg.jpg)
+![Die Werkstatt im Ausbau zur Tischlerei](docs/ausbau-geruest.jpg)
+![Meisterschreinerei mit dem Reiter Ausbau](docs/ausbau.jpg)
 
 Was noch nicht gemessen ist: die Bildrate auf echter Hardware. Geprüft wurde
 mit einem Software-Renderer ohne Grafikkarte; auf der 4090 ist reichlich
