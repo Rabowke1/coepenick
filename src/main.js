@@ -136,6 +136,32 @@ let savedHour = -1;
 let framesReady = 0; // gezeichnete Bilder mit fertiger Stadt, danach fällt der Ladebildschirm
 const routes = createRouteOverlay(scene);
 
+// Nachtsprung: Abblenden, die Nacht durchrechnen, am Morgen wieder aufblenden.
+// Automatisch ab 23 Uhr, solange die Zeit läuft (abschaltbar, wird gemerkt).
+const SLEEP_KEY = 'coepenick.nachtsprung';
+let autoSleep = persistent && localStorage.getItem(SLEEP_KEY) !== 'aus';
+let sleeping = false;
+const veil = document.createElement('div');
+veil.className = 'nachtschleier';
+veil.innerHTML = '<span>Die Nacht vergeht …</span>';
+document.body.append(veil);
+
+function sleep() {
+  if (sleeping || !game?.canSleep) return;
+  sleeping = true;
+  veil.classList.add('an');
+  setTimeout(() => {
+    game.skipNight();
+    pending = 0;
+    savedHour = Math.floor(game.state.tick / TICKS_PER_HOUR);
+    save();
+    setTimeout(() => {
+      veil.classList.remove('an');
+      sleeping = false;
+    }, 350);
+  }, 650);
+}
+
 function save() {
   if (!persistent || !game) return;
   try {
@@ -333,6 +359,12 @@ Promise.all([createTown(scene), createAgents(scene)]).then(([createdTown, create
     unfocus,
     follow,
     following: () => following,
+    sleep,
+    autoSleep: () => autoSleep,
+    setAutoSleep: (on) => {
+      autoSleep = on;
+      try { localStorage.setItem(SLEEP_KEY, on ? 'an' : 'aus'); } catch { /* ohne Speicher gilt es nur für diese Sitzung */ }
+    },
   });
   window.addEventListener('pagehide', save);
   document.body.dataset.ready = 'true';
@@ -360,9 +392,10 @@ renderer.setAnimationLoop((now) => {
   controls.target.y = Math.max(controls.target.y, -1);
   camera.position.y = Math.max(camera.position.y, 0.6);
 
+  if (game && autoSleep && speed > 0 && !sleeping && (game.hours >= 23 || game.hours < 5)) sleep();
   if (game) {
-    // Feste Zeitschritte; der Rest wandert als Anteil in die Darstellung
-    pending += dt * speed * TICKS_PER_SECOND;
+    // Feste Zeitschritte; der Rest wandert als Anteil in die Darstellung; während des Nachtsprungs steht die Uhr
+    pending += sleeping ? 0 : dt * speed * TICKS_PER_SECOND;
     const steps = Math.min(Math.floor(pending), MAX_TICKS_PER_FRAME);
     pending -= Math.floor(pending);
     for (let i = 0; i < steps; i++) game.tick();
@@ -404,5 +437,6 @@ window.coepenick = {
   get ui() { return ui; },
   get agents() { return agents; },
   follow,
+  sleep,
   setSpeed(value) { speed = value; },
 };

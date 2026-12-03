@@ -64,7 +64,7 @@ describe('Warenwirtschaft', () => {
       market.sell(stock, 'schemel', 15);
       news.push(...marketDay(stock, eco, 'Mai'));
     }
-    expect(eco.rates.wolter.schemel!).toBeLessThan(economy.SUPPLIER.wolter.goods.schemel! * 0.6);
+    expect(eco.rates.wolter.schemel!).toBeLessThan(economy.SUPPLIER.wolter.goods.schemel! * 0.75);
     expect(news.join(' ')).toMatch(/Meister Wolters Tischlerei bringt kaum noch Schemel/);
     expect(market.midPrice(stock, 'schemel')).toBeLessThan(GOOD.schemel.price * 0.8);
   });
@@ -81,10 +81,10 @@ describe('Warenwirtschaft', () => {
     const eco = economy.initialEconomy();
     const normal = economy.supplyOf(eco, 'kiefernholz', 'Mai').total;
     eco.events.push({ id: 'hochwasser', until: 3 });
-    expect(economy.supplyOf(eco, 'kiefernholz', 'Mai').total).toBeLessThan(normal * 0.3);
+    expect(economy.supplyOf(eco, 'kiefernholz', 'Mai').total).toBeLessThan(normal * 0.5);
     expect(economy.reasons(eco, 'kiefernholz', 'Mai').join(' ')).toMatch(/Hochwasser/);
     for (let day = 0; day < 3; day++) marketDay(stock, eco, 'Mai');
-    expect(market.midPrice(stock, 'kiefernholz')).toBeGreaterThan(GOOD.kiefernholz.price * 1.3);
+    expect(market.midPrice(stock, 'kiefernholz')).toBeGreaterThan(GOOD.kiefernholz.price * 1.15);
     expect(economy.marketMorning(stock, eco, 3, 'Mai', () => 0.99)).toEqual(['Das Hochwasser ist abgeflossen, die Flößer kommen wieder.']);
     expect(eco.events).toHaveLength(0);
   });
@@ -95,7 +95,7 @@ describe('Warenwirtschaft', () => {
     for (const event of economy.EVENTS) if (event.id !== 'eisenhaendler') eco.last[event.id] = 0;
     const before = stock.eisenbeschlag;
     expect(economy.marketMorning(stock, eco, 5, 'Mai', () => 0)[0]).toMatch(/Eisenwaren/);
-    expect(stock.eisenbeschlag).toBe(before + 24);
+    expect(stock.eisenbeschlag).toBe(before + 14);
     expect(eco.events).toHaveLength(0);
   });
 
@@ -113,6 +113,67 @@ describe('Warenwirtschaft', () => {
     expect(loaded.state.economy.history.bretter).toHaveLength(0);
     run(loaded, 24);
     expect(loaded.state.economy.history.bretter).toHaveLength(1);
+  });
+});
+
+describe('Laden, Kassenbuch und Nacht', () => {
+  it('lockt Kunden in den Laden, die fertige Ware kaufen, aber keine Rohstoffe', () => {
+    const game = Game.create(world);
+    game.state.orders = [];
+    Object.assign(game.state.storage, { schemel: 20, tisch: 10, holzgeschirr: 40, truhe: 4, kiefernholz: 20, bretter: 30 });
+    const raw = { kiefernholz: 20, bretter: 30 };
+    const money = game.state.money;
+    runUntil(game, 18.5);
+    const shop = game.state.shop.yesterday!;
+    expect(shop.visitors).toBeGreaterThan(1);
+    expect(shop.income).toBeGreaterThan(0);
+    expect(game.state.storage.kiefernholz).toBe(raw.kiefernholz);
+    expect(game.state.storage.bretter).toBe(raw.bretter);
+    const book = game.dayBook(game.day);
+    expect(book.income.laden).toBe(shop.income);
+    expect(game.state.money).toBe(money + shop.income - game.wages);
+    expect(game.state.finance.journal.some((b) => b.category === 'laden' && /kauft/.test(b.text))).toBe(true);
+    expect(game.state.log.some((l) => /Ladenschluss/.test(l.text))).toBe(true);
+  });
+
+  it('verkauft im Laden nur, was angeboten wird, und zum Preis der Preisstufe', () => {
+    const game = Game.create(world);
+    game.state.orders = [];
+    for (const id of ['holzgeschirr', 'schemel', 'tisch', 'lehnstuhl', 'truhe', 'kunstkaestchen', 'bettstatt', 'schrank', 'chorgestuehl'] as const) {
+      game.setOffer(id, false);
+    }
+    game.state.storage.schemel = 20;
+    game.craftsmen.forEach((a) => (a.job = null));
+    runUntil(game, 18.5);
+    expect(game.state.storage.schemel).toBe(20);
+    expect(game.state.shop.yesterday!.income).toBe(0);
+
+    game.setPolicy('teuer');
+    const dear = game.shopPrice('tisch');
+    game.setPolicy('guenstig');
+    expect(game.shopPrice('tisch')).toBeLessThan(dear);
+    expect(game.customersPerDay).toBeGreaterThan(0);
+  });
+
+  it('führt ein Kassenbuch mit Tagen und Buchungen', () => {
+    const game = Game.create(world);
+    run(game, 3 * 24);
+    const days = game.state.finance.days;
+    expect(days.length).toBeGreaterThanOrEqual(3);
+    expect(days.every((d) => (d.expenses.loehne ?? 0) > 0)).toBe(true);
+    expect(game.state.finance.journal.filter((b) => b.category === 'loehne')).toHaveLength(3);
+  });
+
+  it('überspringt die Nacht bis sechs Uhr', () => {
+    const game = Game.create(world);
+    runUntil(game, 12);
+    expect(game.canSleep).toBe(false);
+    expect(game.skipNight()).toBe(0);
+    runUntil(game, 23);
+    const day = game.day;
+    expect(game.skipNight()).toBe(7 * TICKS_PER_HOUR);
+    expect(game.hours).toBe(6);
+    expect(game.day).toBe(day + 1);
   });
 });
 
@@ -168,10 +229,12 @@ describe('Tageslauf', () => {
   it('fertigt tagsüber Waren aus dem Lager und zahlt abends Lohn', () => {
     const game = Game.create(world);
     const money = game.state.money;
+    game.setOffer('schemel', false);
     runUntil(game, 19);
     expect(game.state.storage.schemel).toBeGreaterThan(2);
     expect(game.state.storage.kiefernholz).toBeLessThan(6);
     expect(game.state.money).toBe(money - game.wages);
+    expect(game.dayBook(game.day).expenses.loehne).toBe(game.wages);
   });
 
   it('lässt das Gesinde im Haus, solange es nichts zu tun gibt', () => {
@@ -294,6 +357,7 @@ describe('Ausbau', () => {
     expect(game.install('spannsaege')).toMatch(/Ausbau schafft Platz/);
 
     game.state.orders = [];
+    game.setOffer('holzgeschirr', false);
     game.addOrder('holzgeschirr', 1);
     game.state.storage.kiefernholz = 3;
     game.craftsmen.forEach((a) => (a.job = null));

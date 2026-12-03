@@ -29,7 +29,7 @@ const KNECHT_WAGE = 8;
 export const CART_HITCH = 1.9;
 const LOAD_TICKS = TICKS_PER_HOUR / 3;
 const TRADE_TICKS = TICKS_PER_HOUR / 2;
-const SAVE_VERSION = 3;
+const SAVE_VERSION = 4;
 
 const MEN = ['Hinrich', 'Tile', 'Clawes', 'Mertin', 'Jacob', 'Bartold', 'Kersten', 'Wilke', 'Arnd', 'Heyne', 'Lorenz', 'Peter'];
 
@@ -92,6 +92,52 @@ export interface WorkshopState {
 }
 
 export type Tone = 'gut' | 'schlecht' | 'neutral' | 'markt';
+
+// ------------------------------------------------------------ Kassenbuch
+
+export type Category = 'laden' | 'markt' | 'loehne' | 'einkauf' | 'ausbau' | 'anwerbung';
+export const CATEGORIES: { id: Category; name: string; income: boolean }[] = [
+  { id: 'laden', name: 'Ladenverkauf', income: true },
+  { id: 'markt', name: 'Verkauf am Markt', income: true },
+  { id: 'loehne', name: 'Löhne', income: false },
+  { id: 'einkauf', name: 'Einkauf am Markt', income: false },
+  { id: 'ausbau', name: 'Ausbau und Ausstattung', income: false },
+  { id: 'anwerbung', name: 'Handgeld', income: false },
+];
+/** Einnahmen und Ausgaben eines Tages je Posten (Ausgaben positiv) */
+export interface DayBook { day: number; income: Partial<Record<Category, number>>; expenses: Partial<Record<Category, number>> }
+/** Eine Buchung; amount ist bei Ausgaben negativ */
+export interface Booking { tick: number; category: Category; amount: number; text: string }
+export interface Finance { days: DayBook[]; journal: Booking[] }
+/** So viele Tage und Buchungen bewahrt das Kassenbuch auf */
+export const FINANCE_DAYS = 30;
+const JOURNAL_SIZE = 120;
+
+// ------------------------------------------------------------ Laden
+
+/** Fertigwaren, nach denen Kunden im Laden fragen – keine Rohstoffe */
+export const SHOP_GOODS: GoodId[] = ['holzgeschirr', 'schemel', 'tisch', 'lehnstuhl', 'truhe', 'kunstkaestchen', 'bettstatt', 'schrank', 'chorgestuehl'];
+export const SHOP_OPEN = 7;
+export const SHOP_CLOSE = 18;
+/** Kunden am Tag je Ausbaustufe bei üblichen Preisen */
+const CUSTOMERS_PER_DAY = [0, 6, 9, 13];
+export type PricePolicy = 'guenstig' | 'ueblich' | 'teuer';
+export const POLICIES: Record<PricePolicy, { name: string; price: number; visitors: number; note: string }> = {
+  guenstig: { name: 'günstig', price: 0.95, visitors: 1.35, note: 'etwas unter dem Marktkurs – lockt mehr Kunden' },
+  ueblich: { name: 'üblich', price: 1.05, visitors: 1, note: 'knapp über dem Marktkurs' },
+  teuer: { name: 'teuer', price: 1.2, visitors: 0.65, note: 'deutlich über dem Marktkurs – weniger Kunden' },
+};
+export interface ShopDay { visitors: number; served: number; sold: Amounts; income: number; missed: Amounts }
+export interface ShopState {
+  /** false: Die Ware bleibt dem Karren vorbehalten */
+  offer: Partial<Record<GoodId, boolean>>;
+  policy: PricePolicy;
+  today: ShopDay;
+  yesterday: ShopDay | null;
+}
+function emptyShopDay(): ShopDay {
+  return { visitors: 0, served: 0, sold: {}, income: 0, missed: {} };
+}
 export interface LogEntry { tick: number; text: string; tone: Tone }
 
 export interface GameState {
@@ -112,8 +158,8 @@ export interface GameState {
   workshop: WorkshopState;
   trip: Trip | null;
   daily: { sell: Amounts; buy: Amounts } | null;
-  /** Einnahmen und Ausgaben seit der letzten Tagesbilanz */
-  balance: { income: number; expenses: number };
+  finance: Finance;
+  shop: ShopState;
   /** zuletzt gemeldeter Grund, aus dem die Werkstatt stillsteht */
   stalled?: string | null;
   log: LogEntry[];
@@ -158,6 +204,10 @@ export function isWorkTime(hours: number): boolean {
 function pieces(amounts: Amounts): string {
   const parts = GOODS.filter((g) => (amounts[g.id] ?? 0) > 0).map((g) => `${amounts[g.id]} ${g.name}`);
   return parts.join(', ');
+}
+
+function sum(values: Partial<Record<string, number>>): number {
+  return Object.values(values).reduce((total: number, v) => total + (v ?? 0), 0);
 }
 
 function whole(amounts: Amounts): Amounts {
@@ -222,7 +272,8 @@ export class Game {
       workshop: { level: 1, fittings: [], build: null },
       trip: null,
       daily: null,
-      balance: { income: 0, expenses: 0 },
+      finance: { days: [], journal: [] },
+      shop: { offer: {}, policy: 'ueblich', today: emptyShopDay(), yesterday: null },
       log: [],
     };
   }
@@ -245,6 +296,13 @@ export class Game {
       // Fassung 2 kannte noch keine Warenwirtschaft: der Markt beginnt dann mit dem heutigen Vorrat neu
       if (state.version === 2) {
         state.economy = economy.initialEconomy();
+        state.version = 3;
+      }
+      // Fassung 3 kannte noch kein Kassenbuch und keinen Laden
+      if (state.version === 3) {
+        state.finance = { days: [], journal: [] };
+        state.shop = { offer: {}, policy: 'ueblich', today: emptyShopDay(), yesterday: null };
+        delete (state as { balance?: unknown }).balance;
         state.version = SAVE_VERSION;
       }
       const game = new Game(world, state, 0);
@@ -303,6 +361,114 @@ export class Game {
     for (const good of GOODS) income += market.sell(copy, good.id, sell[good.id] ?? 0, this.reference(good.id));
     for (const good of GOODS) cost += market.buy(copy, good.id, buy[good.id] ?? 0, Infinity, this.reference(good.id)).cost;
     return { income, cost };
+  }
+
+  // ------------------------------------------------------------ Laden
+
+  /** true: Kunden bekommen diese Ware im Laden */
+  offered(id: GoodId): boolean {
+    return SHOP_GOODS.includes(id) && this.state.shop.offer[id] !== false;
+  }
+
+  setOffer(id: GoodId, on: boolean): void {
+    if (SHOP_GOODS.includes(id)) this.state.shop.offer[id] = on;
+  }
+
+  setPolicy(policy: PricePolicy): void {
+    if (POLICIES[policy]) this.state.shop.policy = policy;
+  }
+
+  /** Was ein Stück im Laden kostet: Marktkurs mit dem Aufschlag der Preisstufe */
+  shopPrice(id: GoodId): number {
+    const mid = market.midPrice(this.state.market, id, this.reference(id));
+    return Math.max(1, Math.round(mid * POLICIES[this.state.shop.policy].price));
+  }
+
+  get shopOpen(): boolean {
+    return this.hours >= SHOP_OPEN && this.hours < SHOP_CLOSE;
+  }
+
+  /** Kunden, die heute im Mittel kommen: Ausbaustufe, Preise und Stadtgeschehen */
+  get customersPerDay(): number {
+    const s = this.state;
+    const mood = economy.FURNITURE.reduce((f, id) => f + economy.demandFactor(s.economy, id, this.month), 0) / economy.FURNITURE.length;
+    return CUSTOMERS_PER_DAY[s.workshop.level] * POLICIES[s.shop.policy].visitors * mood;
+  }
+
+  /** Schickt ab und zu einen Bürger, der gerade nichts vorhat, zum Laden. */
+  private attractCustomer(hours: number): void {
+    const chance = this.customersPerDay / ((SHOP_CLOSE - SHOP_OPEN) * 6);
+    if (this.random() >= chance) return;
+    const door = this.nav.yard.tuer;
+    const idle = this.state.agents.filter((a) => a.role === 'buerger' && a.route === null && a.node !== door
+      && hours >= a.wake && hours < a.bed - 1.5);
+    if (idle.length === 0) return;
+    this.go(idle[Math.floor(this.random() * idle.length)], door);
+  }
+
+  /** Ein Kunde ist im Laden: Er fragt nach einer Ware und kauft, was da ist. */
+  private serveCustomer(agent: Agent): void {
+    const s = this.state;
+    if (!this.shopOpen) return;
+    const today = s.shop.today;
+    today.visitors++;
+    const weight = (id: GoodId) => GOOD[id].demand * GOOD[id].price * economy.demandFactor(s.economy, id, this.month);
+    const pick = (list: GoodId[]) => {
+      let roll = this.random() * list.reduce((total, id) => total + weight(id), 0);
+      return list.find((id) => (roll -= weight(id)) < 0) ?? list[list.length - 1];
+    };
+    const available = (id: GoodId) => this.offered(id) && s.storage[id] >= 1;
+    let id = pick(SHOP_GOODS);
+    if (!available(id)) {
+      // Was er wollte, ist nicht da – vielleicht nimmt er etwas anderes
+      const others = SHOP_GOODS.filter(available);
+      if (others.length === 0 || this.random() < 0.5) {
+        today.missed[id] = (today.missed[id] ?? 0) + 1;
+        return;
+      }
+      id = pick(others);
+    }
+    // Kleinkram wie Holzgeschirr nimmt man gleich mehrfach mit
+    const count = Math.min(s.storage[id], Math.max(1, Math.round(12 / GOOD[id].price)));
+    const price = this.shopPrice(id) * count;
+    s.storage[id] -= count;
+    today.served++;
+    today.sold[id] = (today.sold[id] ?? 0) + count;
+    today.income += price;
+    this.book('laden', price, `${agent.female ? 'Eine Kundin' : 'Ein Kunde'} kauft ${count} ${GOOD[id].name}`);
+  }
+
+  private closeShop(): void {
+    const s = this.state;
+    const today = s.shop.today;
+    if (today.visitors > 0) {
+      const missed = GOODS.filter((g) => (today.missed[g.id] ?? 0) > 0).map((g) => g.name);
+      const sold = today.served > 0 ? ` – verkauft ${pieces(today.sold)} für ${today.income} Groschen` : ', verkauft wurde nichts';
+      this.log(
+        `Ladenschluss: ${today.visitors} ${today.visitors === 1 ? 'Kunde' : 'Kunden'}${sold}.${missed.length > 0 ? ` Vergeblich gefragt nach: ${missed.join(', ')}.` : ''}`,
+        today.served > 0 ? 'gut' : 'neutral',
+      );
+    }
+    s.shop.yesterday = today;
+  }
+
+  // ------------------------------------------------------------ Nacht
+
+  /** Nach Ladenschluss bis kurz vor Sonnenaufgang lässt sich die Nacht überspringen. */
+  get canSleep(): boolean {
+    return this.hours >= SHOP_CLOSE || this.hours < MARKET_OPEN - 0.5;
+  }
+
+  /** Rechnet die Nacht durch bis 6 Uhr am Morgen. Liefert die Zahl der Zeitschritte. */
+  skipNight(): number {
+    if (!this.canSleep) return 0;
+    const morning = MARKET_OPEN * TICKS_PER_HOUR;
+    let steps = 0;
+    while (this.state.tick % TICKS_PER_DAY !== morning && steps < TICKS_PER_DAY) {
+      this.tick();
+      steps++;
+    }
+    return steps;
   }
 
   get storageWeight(): number {
@@ -398,7 +564,7 @@ export class Game {
     if (s.workshop.build) return 'Es wird schon gebaut.';
     const lacking = this.lacking(next.cost);
     if (lacking) return lacking;
-    this.pay(next.cost);
+    this.pay(next.cost, `Ausbau zur ${next.name}`);
     this.startBuild('stufe', next.level, next.hours, next.builders);
     this.log(`Der Ausbau zur ${next.name} beginnt. Die Zimmerleute rücken an.`, 'neutral');
     return null;
@@ -417,7 +583,7 @@ export class Game {
     }
     const lacking = this.lacking(fitting.cost);
     if (lacking) return lacking;
-    this.pay(fitting.cost);
+    this.pay(fitting.cost, `Einbau: ${fitting.name}`);
     this.startBuild('ausstattung', id, fitting.hours, [fitting.node]);
     this.log(`Ein Zimmermann beginnt mit dem Einbau: ${fitting.name}.`, 'neutral');
     return null;
@@ -438,10 +604,10 @@ export class Game {
     return build ? Math.min(1, build.progress / build.need) : 0;
   }
 
-  private pay(cost: Cost): void {
+  private pay(cost: Cost, text: string): void {
     const s = this.state;
     for (const good of GOODS) s.storage[good.id] -= cost.goods[good.id] ?? 0;
-    if (cost.money > 0) this.spend(cost.money);
+    if (cost.money > 0) this.book('ausbau', -cost.money, text);
   }
 
   private startBuild(kind: Build['kind'], target: Build['target'], hours: number, spots: string[]): void {
@@ -513,9 +679,9 @@ export class Game {
         : 'In der Werkstatt ist kein Arbeitsplatz mehr frei.';
     }
     if (s.money < terms.fee) return `Das Handgeld von ${terms.fee} Groschen fehlt.`;
-    this.spend(terms.fee);
     const used = new Set(this.staff.map((a) => a.name));
     const name = MEN.find((n) => !used.has(n)) ?? `Gesell ${s.nextId}`;
+    this.book('anwerbung', -terms.fee, `Handgeld für ${name} (${terms.label})`);
     const slot = SLOTS.findIndex((_, i) => i < this.workplaces && !taken.includes(i));
     this.addAgent({ role, name, home: this.nav.yard.tuer, wage: terms.wage, skill: terms.skill, slot });
     this.log(`${name} tritt als ${terms.label} in deine Dienste.`, 'gut');
@@ -695,6 +861,7 @@ export class Game {
       s.agents = s.agents.filter((a) => !(a.role === 'zimmermann' && a.inside));
     }
     if (s.tick % 30 === 0 && isWorkTime(hours)) this.watchWorkshop();
+    if (s.tick % 60 === 0 && this.shopOpen) this.attractCustomer(hours);
   }
 
   /** Meldet in der Chronik, wenn die Werkstatt zum Stillstand kommt – je Ursache einmal. */
@@ -719,19 +886,21 @@ export class Game {
       for (const good of GOODS) sell[good.id] = Math.min(s.daily.sell[good.id] ?? 0, s.storage[good.id]);
       this.dispatch({ sell, buy: s.daily.buy });
     }
+    if (hour === SHOP_OPEN) {
+      s.shop.today = emptyShopDay();
+    }
+    if (hour === SHOP_CLOSE) this.closeShop();
     if (hour === 18) {
       const wages = this.wages;
-      this.spend(wages);
+      this.book('loehne', -wages, `Löhne für ${this.staff.length} Leute`);
       this.log(`Feierabend. Löhne gezahlt: ${wages} Groschen.`, s.money < 0 ? 'schlecht' : 'neutral');
       if (s.money < 0) this.log('Die Kasse ist leer – du stehst in der Kreide.', 'schlecht');
     }
     if (hour === 21) {
-      const result = s.balance.income - s.balance.expenses;
-      this.log(
-        `Tagesbilanz: ${s.balance.income} Groschen eingenommen, ${s.balance.expenses} ausgegeben.`,
-        result >= 0 ? 'gut' : 'schlecht',
-      );
-      s.balance = { income: 0, expenses: 0 };
+      const today = this.dayBook(this.day);
+      const income = sum(today.income);
+      const expenses = sum(today.expenses);
+      this.log(`Tagesbilanz: ${income} Groschen eingenommen, ${expenses} ausgegeben.`, income >= expenses ? 'gut' : 'schlecht');
     }
   }
 
@@ -860,6 +1029,7 @@ export class Game {
       return;
     }
     if (agent.role !== 'buerger' && agent.role !== 'haendler') return;
+    if (agent.role === 'buerger' && agent.node === nav.yard.tuer) this.serveCustomer(agent);
 
     const night = hours >= agent.bed || hours < agent.wake;
     if (agent.node === agent.home) {
@@ -1026,8 +1196,7 @@ export class Game {
       sold[good.id] = count;
       trip.cargo[good.id] = 0;
     }
-    s.money += income;
-    s.balance.income += income;
+    if (income > 0) this.book('markt', income, `${agent.name} verkauft ${pieces(sold)}`);
 
     const bought: Amounts = {};
     let cost = 0;
@@ -1041,7 +1210,7 @@ export class Game {
       if (result.bought > 0) bought[good.id] = result.bought;
       if (result.bought < wanted) short = true;
     }
-    this.spend(cost);
+    if (cost > 0) this.book('einkauf', -cost, `${agent.name} kauft ${pieces(bought)}`);
 
     const parts: string[] = [];
     if (income > 0) parts.push(`verkauft ${pieces(sold)} für ${income} Groschen`);
@@ -1052,9 +1221,29 @@ export class Game {
 
   // ------------------------------------------------------------ Hilfen
 
-  private spend(amount: number): void {
-    this.state.money -= amount;
-    this.state.balance.expenses += amount;
+  /** Bucht Geld in die Kasse (amount > 0) oder aus ihr heraus (amount < 0). */
+  private book(category: Category, amount: number, text: string): void {
+    const s = this.state;
+    if (amount === 0) return;
+    s.money += amount;
+    const day = this.dayBook(this.day);
+    const side = amount > 0 ? day.income : day.expenses;
+    side[category] = (side[category] ?? 0) + Math.abs(amount);
+    s.finance.journal.push({ tick: s.tick, category, amount, text });
+    if (s.finance.journal.length > JOURNAL_SIZE) s.finance.journal.shift();
+  }
+
+  /** Kassenbuch eines Tages; legt den heutigen bei Bedarf an. */
+  dayBook(day: number): DayBook {
+    const { days } = this.state.finance;
+    let book = days.find((d) => d.day === day);
+    if (!book) {
+      book = { day, income: {}, expenses: {} };
+      days.push(book);
+      days.sort((a, b) => a.day - b.day);
+      while (days.length > FINANCE_DAYS) days.shift();
+    }
+    return book;
   }
 
   private log(text: string, tone: Tone): void {

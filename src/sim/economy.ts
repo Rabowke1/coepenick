@@ -16,11 +16,11 @@ import * as market from './market.ts';
 /** Stunden, die der Markt am Tag offen hat (6 bis 19 Uhr) */
 export const MARKET_HOURS = 13;
 /** So stark kaufen die Bürger bei hohem Preis weniger */
-const DEMAND_ELASTICITY = 1.2;
+const DEMAND_ELASTICITY = 1.5;
 /** So stark reagieren Lieferanten auf den Preis */
 const SUPPLY_ELASTICITY = 1;
 /** Anteil der Lücke zur gewünschten Liefermenge, den ein Lieferant je Tag schließt */
-const SUPPLY_ADJUST = 0.25;
+const SUPPLY_ADJUST = 0.15;
 const SUPPLY_MIN = 0.25;
 const SUPPLY_MAX = 2.5;
 /** Tage im Preisverlauf */
@@ -42,8 +42,8 @@ export const SUPPLIERS: Supplier[] = [
   { id: 'holzhauer', name: 'die Holzhauer der Köpenicker Heide', plural: true, goods: { eichenholz: 8 } },
   { id: 'schmiede', name: 'die Schmiede am Kietz', plural: false, goods: { eisenbeschlag: 6 } },
   { id: 'saegemuehle', name: 'die Sägemühle an der Wuhle', plural: false, goods: { bretter: 20, eichenbohlen: 2 } },
-  { id: 'wolter', name: 'Meister Wolters Tischlerei', plural: false, goods: { schemel: 5.5, tisch: 1.9, truhe: 0.8, bettstatt: 0.3 } },
-  { id: 'haendler', name: 'fahrende Händler', plural: true, goods: { holzgeschirr: 8, lehnstuhl: 0.6, kunstkaestchen: 0.15, schrank: 0.15 } },
+  { id: 'wolter', name: 'Meister Wolters Tischlerei', plural: false, goods: { schemel: 9.2, tisch: 3.6, truhe: 1.4, bettstatt: 0.5 } },
+  { id: 'haendler', name: 'fahrende Händler', plural: true, goods: { holzgeschirr: 8, lehnstuhl: 0.9, kunstkaestchen: 0.25, schrank: 0.25 } },
 ];
 export const SUPPLIER = Object.fromEntries(SUPPLIERS.map((s) => [s.id, s])) as Record<SupplierId, Supplier>;
 
@@ -64,15 +64,15 @@ interface Season extends Influence {
 
 /** Jahreszeiten: wiederkehrend, jedes Jahr gleich */
 export const SEASONS: Season[] = [
-  { months: ['November', 'Dezember', 'Januar', 'Februar'], note: 'Winter: Brennholz ist gefragt', demand: { kiefernholz: 1.5, bretter: 0.8 } },
-  { months: ['Dezember', 'Januar', 'Februar'], note: 'Holzeinschlag im Winterwald', supply: { holzhauer: 1.4 } },
-  { months: ['Januar', 'Februar'], note: 'Die Flüsse sind zugefroren, kaum Flöße', supply: { floesser: 0.4 } },
-  { months: ['April', 'Mai', 'Juni', 'Juli', 'August'], note: 'Bauzeit: Bretter und Bauholz sind gefragt', demand: { bretter: 1.3, kiefernholz: 1.1, eichenholz: 1.2 } },
-  { months: ['Oktober', 'November'], note: 'Hochzeiten nach der Ernte: Brautleute kaufen Hausrat', demand: { truhe: 1.6, bettstatt: 1.6, schrank: 1.4 } },
-  { months: ['Dezember'], note: 'Vor dem Christfest werden Geschenke gekauft', demand: { kunstkaestchen: 1.8, holzgeschirr: 1.3 } },
+  { months: ['November', 'Dezember', 'Januar', 'Februar'], note: 'Winter: Brennholz ist gefragt', demand: { kiefernholz: 1.3, bretter: 0.9 } },
+  { months: ['Dezember', 'Januar', 'Februar'], note: 'Holzeinschlag im Winterwald', supply: { holzhauer: 1.25 } },
+  { months: ['Januar', 'Februar'], note: 'Die Flüsse sind zugefroren, kaum Flöße', supply: { floesser: 0.6 } },
+  { months: ['April', 'Mai', 'Juni', 'Juli', 'August'], note: 'Bauzeit: Bretter und Bauholz sind gefragt', demand: { bretter: 1.15, kiefernholz: 1.05, eichenholz: 1.1 } },
+  { months: ['Oktober', 'November'], note: 'Hochzeiten nach der Ernte: Brautleute kaufen Hausrat', demand: { truhe: 1.35, bettstatt: 1.35, schrank: 1.25 } },
+  { months: ['Dezember'], note: 'Vor dem Christfest werden Geschenke gekauft', demand: { kunstkaestchen: 1.4, holzgeschirr: 1.15 } },
 ];
 
-const FURNITURE: GoodId[] = ['holzgeschirr', 'schemel', 'tisch', 'lehnstuhl', 'truhe', 'kunstkaestchen', 'bettstatt', 'schrank'];
+export const FURNITURE: GoodId[] = ['holzgeschirr', 'schemel', 'tisch', 'lehnstuhl', 'truhe', 'kunstkaestchen', 'bettstatt', 'schrank'];
 
 interface EventDef extends Influence {
   id: string;
@@ -93,56 +93,56 @@ interface EventDef extends Influence {
 export const EVENTS: EventDef[] = [
   {
     id: 'hochwasser', weight: 3, days: [3, 5], months: ['März', 'April', 'Mai', 'Juni'],
-    supply: { floesser: 0.2, holzhauer: 0.5 },
+    supply: { floesser: 0.45, holzhauer: 0.7 },
     start: 'Hochwasser auf der Spree: Die Flöße bleiben aus, Holz wird knapp.',
     end: 'Das Hochwasser ist abgeflossen, die Flößer kommen wieder.',
     note: 'Hochwasser – kaum Holz von den Flößern',
   },
   {
     id: 'ratshochzeit', weight: 3, days: [2, 4],
-    demand: { tisch: 2.5, lehnstuhl: 2.5, holzgeschirr: 3, schemel: 1.6 },
+    demand: { tisch: 1.6, lehnstuhl: 1.6, holzgeschirr: 1.8, schemel: 1.3 },
     start: 'Der Rat richtet eine Hochzeit aus: Tische, Stühle und Geschirr sind gefragt.',
     end: 'Die Hochzeitsgäste sind abgereist.',
     note: 'Ratshochzeit – Tische, Stühle und Geschirr gefragt',
   },
   {
     id: 'brand', weight: 1, days: [4, 6],
-    demand: { bretter: 2.5, kiefernholz: 1.6, eichenholz: 1.5, schemel: 2, tisch: 2, bettstatt: 2.5, truhe: 1.5 },
+    demand: { bretter: 1.6, kiefernholz: 1.3, eichenholz: 1.25, schemel: 1.4, tisch: 1.4, bettstatt: 1.6, truhe: 1.3 },
     start: 'Feuer in der Vorstadt! Drei Häuser sind niedergebrannt – die Leute brauchen Bauholz und Hausrat.',
     end: 'Die Brandstellen in der Vorstadt sind wieder aufgebaut.',
     note: 'Wiederaufbau nach dem Brand – Bauholz und Hausrat gefragt',
   },
   {
-    id: 'eisenhaendler', weight: 2, days: [0, 0], stock: { eisenbeschlag: 24 },
+    id: 'eisenhaendler', weight: 2, days: [0, 0], stock: { eisenbeschlag: 14 },
     start: 'Ein Händlerzug aus Frankfurt an der Oder bringt Eisenwaren – Beschläge werden billig.',
     note: 'Händlerzug mit Eisenwaren',
   },
   {
-    id: 'moebelhaendler', weight: 2, days: [0, 0], stock: { schemel: 10, tisch: 3, truhe: 3 },
+    id: 'moebelhaendler', weight: 2, days: [0, 0], stock: { schemel: 6, tisch: 2, truhe: 2 },
     start: 'Ein fremder Möbelhändler schlägt seinen Stand auf – Schemel, Tische und Truhen werden billig.',
     note: 'Fremder Möbelhändler',
   },
   {
-    id: 'schmiedkrank', weight: 2, days: [4, 7], supply: { schmiede: 0.2 },
+    id: 'schmiedkrank', weight: 2, days: [4, 7], supply: { schmiede: 0.45 },
     start: 'Der Schmied am Kietz liegt mit Fieber danieder. Beschläge werden rar.',
     end: 'Der Schmied steht wieder am Amboss.',
     note: 'Der Schmied ist krank – kaum Beschläge',
   },
   {
-    id: 'kapelle', weight: 1, days: [10, 14], demand: { chorgestuehl: 8, kunstkaestchen: 2 },
+    id: 'kapelle', weight: 1, days: [10, 14], demand: { chorgestuehl: 4, kunstkaestchen: 1.5 },
     start: 'Das Kloster stiftet eine Kapelle und sucht kunstvolles Gestühl.',
     end: 'Das Kloster hat seine Kapelle ausgestattet.',
     note: 'Das Kloster sucht Chorgestühl',
   },
   {
     id: 'jahrmarkt', weight: 2, days: [2, 3], months: ['Juni', 'Juli', 'August', 'September'],
-    demand: Object.fromEntries(FURNITURE.map((id) => [id, 1.6])),
+    demand: Object.fromEntries(FURNITURE.map((id) => [id, 1.35])),
     start: 'Jahrmarkt in Köpenick: Käufer aus dem Umland strömen in die Stadt.',
     end: 'Der Jahrmarkt ist vorbei, die Buden werden abgebaut.',
     note: 'Jahrmarkt – Hausrat ist gefragt',
   },
   {
-    id: 'burgauftrag', weight: 2, days: [5, 8], supply: { wolter: 0.3 },
+    id: 'burgauftrag', weight: 2, days: [5, 8], supply: { wolter: 0.5 },
     start: 'Meister Wolter arbeitet an einem großen Auftrag der Burg und liefert kaum an den Markt.',
     end: 'Meister Wolter hat den Auftrag der Burg abgeliefert und verkauft wieder am Markt.',
     note: 'Meister Wolter arbeitet für die Burg',
@@ -267,7 +267,7 @@ export function marketClose(stock: Stock, eco: EconomyState, month: string): str
       const share = rates[good.id]! / base;
       const key = `${supplier.id}:${good.id}`;
       const mood = eco.mood[key] ?? 0;
-      const next = share < 0.5 ? -1 : share > 1.8 ? 1 : (mood === -1 && share < 0.7) || (mood === 1 && share > 1.4) ? mood : 0;
+      const next = share < 0.7 ? -1 : share > 1.5 ? 1 : (mood === -1 && share < 0.8) || (mood === 1 && share > 1.3) ? mood : 0;
       if (next !== mood && supplier.id !== 'haendler') {
         const who = supplier.name[0].toUpperCase() + supplier.name.slice(1);
         const verb = supplier.plural ? 'bringen' : 'bringt';

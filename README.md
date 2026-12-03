@@ -42,7 +42,18 @@ fliegt sie dorthin zurück, wo sie vorher stand.
   Vor das Haus tritt nur, wer ein Stück in Arbeit hat. Steht die Werkstatt
   still (kein Auftrag, kein Material, Lager voll), zeigen das Schild über dem
   Haus und die Übersicht ein rotes Siegel mit Ausrufezeichen samt Grund.
-- **Lager, Gesinde:** Bestände, Leute einstellen und entlassen.
+- **Lager und Laden:** Bestände. Von 7 bis 18 Uhr kommen Bürger in den Laden
+  der Werkstatt und kaufen fertige Ware (keine Rohstoffe) zum Ladenpreis –
+  dem Marktkurs mit dem Aufschlag der gewählten Preisstufe (günstig, üblich,
+  teuer; günstig lockt mehr Kunden). Je Ware lässt sich festlegen, ob sie im
+  Laden liegt oder dem Karren vorbehalten bleibt. Mit jeder Ausbaustufe
+  kommen mehr Kunden. Zum Ladenschluss steht in der Chronik, was verkauft
+  wurde und wonach vergeblich gefragt wurde.
+- **Gesinde:** Leute einstellen und entlassen.
+- **Kassenbuch:** Ein Klick auf die Kasse oben zeigt Einnahmen und Ausgaben
+  für heute, gestern, 7 und 30 Tage, Tagesbalken der letzten zwei Wochen,
+  die Posten (Laden, Markt, Löhne, Einkauf, Ausbau, Handgeld) und jede
+  einzelne Buchung mit Uhrzeit.
 - **Ausbau:** Die Werkstatt wächst in drei Stufen – *Werkstatt* (2
   Arbeitsplätze), *Tischlerei* mit Werkhalle, gepflastertem Hof und
   Zunftschild (4) und *Meisterschreinerei* mit steinernem Erdgeschoss, Erker,
@@ -73,7 +84,9 @@ fliegt sie dorthin zurück, wo sie vorher stand.
 - **Übersicht** (links oben): Zustand der Werkstatt und des Karrens mit
   Ladung und Fortschritt. Das Auge heftet die Kamera an den Karren.
 - **Zeit:** Leertaste hält an, `1`, `2`, `3` wählen die Geschwindigkeit. Nachts
-  ruht die Werkstatt, der Markt hat von 6 bis 19 Uhr geöffnet.
+  ruht die Werkstatt, der Markt hat von 6 bis 19 Uhr geöffnet. Nach
+  Ladenschluss springt der Mond-Knopf (oder `N`) zum nächsten Morgen um 6 Uhr;
+  mit „Nachtsprung: an“ geschieht das ab 23 Uhr von selbst.
 - **Kamera:** `W` `A` `S` `D` oder die Pfeiltasten schieben die Karte
   (Umschalt: schneller). Linke Maustaste dreht, rechte schiebt, Mausrad zoomt.
 

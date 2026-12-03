@@ -4,9 +4,9 @@
 // economy.ts.
 import { GOOD, GOODS, type GoodId, type Stock } from './goods.ts';
 
-const ELASTICITY = 0.7;
-const MIN_FACTOR = 0.35;
-const MAX_FACTOR = 3;
+const ELASTICITY = 0.5;
+const MIN_FACTOR = 0.5;
+const MAX_FACTOR = 2.2;
 export const SELL_FACTOR = 0.9;
 export const BUY_FACTOR = 1.1;
 

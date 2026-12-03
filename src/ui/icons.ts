@@ -37,6 +37,7 @@ const PATHS: Record<string, string> = {
   saegegrube: '<path d="M2 17h20v4H2z" class="f"/><path d="M4 13h16" stroke-width="3"/><path d="M12 3v18" stroke-width="1.800"/><path d="M9.500 3h5"/>',
   intarsientisch: '<path d="M3 9h18v3H3z" class="f"/><path d="M5 12v9M19 12v9"/><path d="M12 3l1.200 2.300 2.500.2-2 1.600.7 2.400L12 8.300 9.600 9.500l.7-2.400-2-1.600 2.500-.2z" class="f"/>',
   bildschnitzerei: '<path d="M5 21V10c0-3.500 3-6.500 7-6.500s7 3 7 6.500v11z" class="f"/><path d="M9 21v-8c0-2 1.300-3.500 3-3.500s3 1.500 3 3.500v8"/>',
+  mond: '<path d="M15.500 3.500a8.500 8.500 0 1 0 5 13.800A7 7 0 0 1 15.500 3.500z" class="f"/><path d="M18 5.500l.6 1.300 1.300.6-1.300.6-.6 1.300-.6-1.300-1.300-.6 1.300-.6z"/>',
   sonne: '<circle cx="12" cy="12" r="4.200" class="f"/><path d="M12 2.500v3M12 18.500v3M2.500 12h3M18.500 12h3M5.300 5.300l2.100 2.100M16.600 16.600l2.100 2.100M5.300 18.700l2.100-2.100M16.600 7.400l2.100-2.100"/>',
   glocke: '<path d="M6 17c1-1.500 1.200-3 1.200-6.500 0-3 2-5 4.800-5s4.800 2 4.800 5c0 3.500.2 5 1.200 6.500z" class="f"/><path d="M4.500 17h15M12 3v2.500"/><circle cx="12" cy="19.500" r="1.500" class="f"/>',
   muenze: '<circle cx="12" cy="12" r="8.500" class="f"/><circle cx="12" cy="12" r="5.800"/><path d="M12 8.500v7M8.500 12h7"/>',

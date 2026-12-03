@@ -10,14 +10,14 @@ import { GOOD, GOODS, RECIPE, RECIPES, weightOf, type Amounts, type GoodId, type
 import * as economy from '../sim/economy.ts';
 import * as market from '../sim/market.ts';
 import {
-  CART_CAPACITY, HIRE, MARKET_CLOSE, MARKET_OPEN, TICKS_PER_DAY, WORK_SHIFTS,
-  clockOf, dateOf, isWorkTime, type Game, type TripPhase,
+  CART_CAPACITY, CATEGORIES, FINANCE_DAYS, HIRE, MARKET_CLOSE, MARKET_OPEN, POLICIES, SHOP_CLOSE, SHOP_GOODS, SHOP_OPEN,
+  TICKS_PER_DAY, WORK_SHIFTS, clockOf, dateOf, isWorkTime, type Booking, type DayBook, type Game, type PricePolicy, type TripPhase,
 } from '../sim/game.ts';
 import { FITTING, FITTINGS, ROMAN, STAGES, type Cost, type FittingId } from '../sim/workshop.ts';
 import { icon } from './icons.ts';
 import './style.css';
 
-export type Place = 'tischlerei' | 'markt';
+export type Place = 'tischlerei' | 'markt' | 'finanzen';
 /** Schilder in der Szene: die Gebäude und der Karren */
 export type Anchor = Place | 'karren';
 type Tab = 'auftraege' | 'lager' | 'gesinde' | 'karren' | 'ausbau';
@@ -36,6 +36,10 @@ export interface Host {
   /** Kamera an den Karren heften oder lösen */
   follow(on: boolean): void;
   following(): boolean;
+  /** Nacht überspringen, mit Abblende */
+  sleep(): void;
+  autoSleep(): boolean;
+  setAutoSleep(on: boolean): void;
 }
 
 const SPEEDS: [number, string, string][] = [
@@ -94,6 +98,8 @@ export class Interface {
   private plan = { sell: {} as Amounts, buy: {} as Amounts, daily: false };
   /** im Marktfenster aufgeklappte Ware */
   private good: GoodId | null = null;
+  /** Zeitraum der Posten im Kassenbuch, in Tagen */
+  private period: 1 | 7 | 30 = 7;
   private structure = '';
   private logKey = '';
   private bound: { element: HTMLElement; kind: (typeof BINDINGS)[number]; key: string; last: Value | undefined }[] = [];
@@ -123,10 +129,12 @@ export class Interface {
           </div>
           <div class="tempo" role="group" aria-label="Geschwindigkeit">
             ${SPEEDS.map(([speed, name, title]) => `<button data-do="speed" data-arg="${speed}" data-on="speed.${speed}" title="${title}" aria-label="${title}">${icon(name)}</button>`).join('')}
+            <button class="morgen" data-do="sleep" data-off="sleep.off" data-tip="sleep.tip" aria-label="Bis zum Morgen">${icon('mond')}</button>
           </div>
         </div>
-        <div class="tafel pergament kasse" title="Kasse">${icon('muenze')}<b data-t="money"></b><div class="zeilen"><span>Groschen</span><small data-t="wages"></small></div></div>
+        <button class="tafel pergament kasse" data-do="open" data-arg="finanzen" data-on="open.finanzen" title="Kassenbuch öffnen">${icon('muenze')}<b data-t="money"></b><div class="zeilen"><span>Groschen</span><small data-t="wages"></small></div></button>
         <div class="menue">
+          <button class="knopf blass nachtsprung" data-do="auto-sleep" data-on="sleep.auto" title="Ab 23 Uhr automatisch bis zum Morgen springen">${icon('mond')}<span data-t="sleep.auto.text"></span></button>
           <button class="knopf" data-do="save">Speichern</button>
           <button class="knopf" data-do="new">Neues Spiel</button>
         </div>
@@ -136,6 +144,7 @@ export class Interface {
         <ul class="liste">
           <li data-do="shop-show" title="Werkstatt zeigen und öffnen">${icon('hobel')}
             <div class="text"><b>Tischlerei</b><small data-t="ov.shop" data-class="ov.shop.tone"></small>
+              <small data-t="ov.laden"></small>
               <small data-t="ov.build" data-hide="ov.nobuild"></small>
               <div class="balken gruen" data-hide="ov.nobuild"><i data-w="ov.build.fill"></i></div></div>
             <span class="warnung" data-hide="ws.ok">!</span></li>
@@ -174,6 +183,10 @@ export class Interface {
         event.preventDefault();
         this.setSpeed(this.host.speed() === 0 ? this.resume : 0);
       } else if (event.key >= '1' && event.key <= '3') this.setSpeed(SPEEDS[Number(event.key)][0]);
+      else if (event.key === 'n' || event.key === 'N') {
+        if (this.host.game().canSleep) this.host.sleep();
+        else this.flash(`Bis zum Morgen springen geht nach Ladenschluss (ab ${SHOP_CLOSE} Uhr).`);
+      }
       else if (event.key === 'Escape') {
         this.host.follow(false);
         this.show(null);
@@ -230,13 +243,15 @@ export class Interface {
       // Marktfenster: Verlaufslinien und Marktgeschehen werden neu gezeichnet, wenn sich etwas bewegt
       this.panel === 'markt'
         ? [this.good, game.month, s.economy.events.map((e) => e.id).join(','), GOODS.map((g) => Math.round(this.mid(game, g.id) * 4)).join(',')].join(';')
+        : this.panel === 'finanzen' ? [this.period, game.day, s.finance.journal.length, s.finance.journal[s.finance.journal.length - 1]?.tick].join(';')
         : '',
     ].join('|');
     if (structure !== this.structure) {
       this.structure = structure;
       const scroll = this.window.querySelector('.blatt')?.scrollTop ?? 0;
       this.window.hidden = this.panel === null;
-      this.window.innerHTML = this.panel === 'tischlerei' ? this.workshop(game) : this.panel === 'markt' ? this.marketplace(game) : '';
+      this.window.innerHTML = this.panel === 'tischlerei' ? this.workshop(game) : this.panel === 'markt' ? this.marketplace(game)
+        : this.panel === 'finanzen' ? this.finances(game) : '';
       const sheet = this.window.querySelector('.blatt');
       if (sheet) sheet.scrollTop = scroll;
       this.collect();
@@ -302,7 +317,15 @@ export class Interface {
           this.flash('Noch einmal klicken, um von vorn zu beginnen – der Spielstand geht verloren.');
         }
         break;
-      case 'open': this.show(this.panel === arg ? null : (arg as Place)); break;
+      case 'open': this.show(this.panel === arg ? null : (arg as Place), arg !== 'finanzen'); break;
+      case 'sleep': this.host.sleep(); break;
+      case 'auto-sleep':
+        this.host.setAutoSleep(!this.host.autoSleep());
+        this.flash(this.host.autoSleep() ? 'Ab 23 Uhr geht es automatisch zum nächsten Morgen.' : 'Die Nacht läuft wieder in voller Länge.');
+        break;
+      case 'period': this.period = Number(arg) as 1 | 7 | 30; break;
+      case 'offer': game.setOffer(arg as GoodId, !game.offered(arg as GoodId)); break;
+      case 'policy': game.setPolicy(arg as PricePolicy); break;
       case 'ware': this.good = this.good === arg ? null : (arg as GoodId); break;
       case 'shop-show': this.show('tischlerei'); break;
       case 'cart-order': // Befehle für den Karren: Die Kamera bleibt, wo sie ist (etwa am fahrenden Karren)
@@ -379,10 +402,16 @@ export class Interface {
       wages: `Löhne ${game.wages} am Abend`,
       'open.tischlerei': this.panel === 'tischlerei',
       'open.markt': this.panel === 'markt',
+      'open.finanzen': this.panel === 'finanzen',
+      'sleep.off': !game.canSleep,
+      'sleep.tip': game.canSleep ? 'Bis zum nächsten Morgen (N)' : `Bis zum Morgen springen geht nach Ladenschluss (ab ${SHOP_CLOSE} Uhr)`,
+      'sleep.auto': this.host.autoSleep(),
+      'sleep.auto.text': this.host.autoSleep() ? 'Nachtsprung: an' : 'Nachtsprung: aus',
     };
     for (const [value] of SPEEDS) v[`speed.${value}`] = speed === value;
     this.overviewValues(game, v);
     if (this.panel === 'markt') this.marketValues(game, v);
+    if (this.panel === 'finanzen') this.financeValues(game, v);
     if (this.panel === 'tischlerei') {
       for (const [tab] of TABS) v[`tab.${tab}`] = this.tab === tab;
       if (this.tab === 'auftraege') this.orderValues(game, v);
@@ -407,6 +436,10 @@ export class Interface {
       : shop.working === 0 ? 'nimmt die Arbeit auf'
       : `${shop.working} von ${shop.craftsmen} bei der Arbeit`;
     v['ov.shop.tone'] = shop.problem ? 'schlecht' : '';
+    const today = game.state.shop.today;
+    v['ov.laden'] = game.shopOpen
+      ? `Laden offen · heute ${today.visitors} ${today.visitors === 1 ? 'Kunde' : 'Kunden'} · ${number(today.income)} Gr.`
+      : `Laden zu · öffnet um ${SHOP_OPEN} Uhr`;
     const build = game.state.workshop.build;
     v['ov.nobuild'] = build === null;
     v['ov.build'] = build ? `im Bau: ${this.buildName(build.kind, build.target)} · ${Math.floor(game.buildProgress() * 100)} %` : '';
@@ -501,6 +534,18 @@ export class Interface {
     for (const good of GOODS) v[`s.${good.id}`] = game.state.storage[good.id];
     v['s.text'] = `${game.storageWeight} / ${game.storageCapacity}`;
     v['s.fill'] = (game.storageWeight / game.storageCapacity) * 100;
+    const shop = game.state.shop;
+    for (const id of SHOP_GOODS) {
+      v[`s.offer.${id}`] = game.offered(id);
+      v[`s.offer.text.${id}`] = game.offered(id) ? 'im Laden' : 'nur Karren';
+      v[`s.price.${id}`] = `${game.shopPrice(id)} Gr.`;
+    }
+    for (const policy of Object.keys(POLICIES)) v[`s.policy.${policy}`] = shop.policy === policy;
+    v['s.policy.note'] = `Ladenpreise ${POLICIES[shop.policy].note}. Etwa ${Math.round(game.customersPerDay)} Kunden am Tag.`;
+    const day = game.shopOpen || !shop.yesterday ? shop.today : shop.yesterday;
+    const missed = GOODS.filter((g) => (day.missed[g.id] ?? 0) > 0).map((g) => g.name);
+    v['s.today'] = `${game.shopOpen ? 'Heute' : 'Zuletzt'}: ${day.visitors} ${day.visitors === 1 ? 'Kunde' : 'Kunden'}, ${day.served} gekauft, ${number(day.income)} Gr. eingenommen.`
+      + (missed.length > 0 ? ` Vergeblich gefragt nach: ${missed.join(', ')}.` : '');
   }
 
   private staffValues(game: Game, v: Record<string, Value>): void {
@@ -611,13 +656,25 @@ export class Interface {
   }
 
   private storage(): string {
-    const rows = GOODS.map((good) => `<li>${icon(good.id)}
-        <div class="text"><b>${good.name}</b></div>
-        <small>je ${good.weight} Last</small><span class="wert" data-t="s.${good.id}"></span></li>`).join('');
+    const rows = GOODS.map((good) => {
+      const sold = SHOP_GOODS.includes(good.id);
+      return `<li>${icon(good.id)}
+        <div class="text"><b>${good.name}</b><small>je ${good.weight} Last${sold ? ` · im Laden <span data-t="s.price.${good.id}"></span>` : ''}</small></div>
+        ${sold ? `<button class="klein breit angebot-knopf" data-do="offer" data-arg="${good.id}" data-on="s.offer.${good.id}" title="Im Laden anbieten oder dem Karren vorbehalten"><span data-t="s.offer.text.${good.id}"></span></button>` : ''}
+        <span class="wert" data-t="s.${good.id}"></span></li>`;
+    }).join('');
+    const policies = (Object.entries(POLICIES) as [PricePolicy, (typeof POLICIES)[PricePolicy]][]).map(([id, policy]) =>
+      `<button class="klein breit" data-do="policy" data-arg="${id}" data-on="s.policy.${id}">${policy.name}</button>`).join('');
     return `
       <div class="mass"><span>Lagerplatz</span><div class="balken gruen"><i data-w="s.fill"></i></div><span data-t="s.text"></span></div>
+      <h3>Laden</h3>
+      <p>Von ${SHOP_OPEN} bis ${SHOP_CLOSE} Uhr kommen Bürger in den Laden und kaufen fertige Ware aus dem Lager – Rohstoffe verkaufst du nur über den Karren.</p>
+      <div class="preisstufe"><span>Preise</span>${policies}</div>
+      <p class="hinweis" data-t="s.policy.note"></p>
+      <p class="hinweis" data-t="s.today"></p>
+      <h3>Bestand</h3>
       <ul class="liste">${rows}</ul>
-      <p class="hinweis">Ist das Lager voll, bleibt die Arbeit liegen. Der Karren schafft Platz.</p>`;
+      <p class="hinweis">Ist das Lager voll, bleibt die Arbeit liegen. Laden und Karren schaffen Platz.</p>`;
   }
 
   private staff(game: Game): string {
@@ -711,6 +768,69 @@ export class Interface {
       ${running}${offer}
       <p class="hinweis"><span data-t="slots"></span>. Jede Ausstattung steht sichtbar am Haus und schaltet eine Ware frei oder erleichtert eine Arbeit. Gebaut wird nur bei Tag, immer eins nach dem anderen.</p>
       ${groups}`;
+  }
+
+  private financeValues(game: Game, v: Record<string, Value>): void {
+    v['f.money'] = `${number(game.state.money)} Groschen in der Kasse`;
+    for (const period of [1, 7, 30]) v[`f.period.${period}`] = this.period === period;
+  }
+
+  /** Kassenbuch: Tagesbalken, Posten für einen Zeitraum und die letzten Buchungen. */
+  private finances(game: Game): string {
+    const today = game.day;
+    const days = game.state.finance.days;
+    const book = (day: number): DayBook => days.find((d) => d.day === day) ?? { day, income: {}, expenses: {} };
+    const total = (part: DayBook['income']) => Object.values(part).reduce((sum: number, n) => sum + (n ?? 0), 0);
+    const range = (count: number) => Array.from({ length: count }, (_, i) => book(today - count + 1 + i)).filter((d) => d.day >= 0);
+    const summary = (label: string, list: DayBook[]) => {
+      const income = list.reduce((sum, d) => sum + total(d.income), 0);
+      const expenses = list.reduce((sum, d) => sum + total(d.expenses), 0);
+      const result = income - expenses;
+      return `<div class="summe"><span>${label}</span><b class="gut">+${number(income)}</b><b class="schlecht">−${number(expenses)}</b>
+        <b class="${result >= 0 ? 'gut' : 'schlecht'}">${result >= 0 ? '+' : '−'}${number(Math.abs(result))}</b></div>`;
+    };
+
+    // Balken der letzten 14 Tage: oben Einnahmen, unten Ausgaben
+    const shown = range(14);
+    const peak = Math.max(1, ...shown.map((d) => Math.max(total(d.income), total(d.expenses))));
+    const bars = shown.map((d) => {
+      const income = total(d.income);
+      const expenses = total(d.expenses);
+      const label = dateOf(d.day).split(' ').slice(0, 2).join(' ');
+      return `<div class="tag${d.day === today ? ' heute' : ''}" title="${dateOf(d.day)}: +${income} / −${expenses} Gr.">
+        <div class="oben"><i style="height:${(income / peak) * 100}%"></i></div>
+        <div class="unten"><i style="height:${(expenses / peak) * 100}%"></i></div>
+        <small>${label.replace(/\.\s.*/, '.')}</small></div>`;
+    }).join('');
+
+    const period = range(this.period);
+    const rows = CATEGORIES.map((category) => {
+      const amount = period.reduce((sum, d) => sum + ((category.income ? d.income : d.expenses)[category.id] ?? 0), 0);
+      return amount === 0 ? '' : `<li><div class="text"><b>${category.name}</b></div>
+        <span class="wert ${category.income ? 'gut' : 'schlecht'}">${category.income ? '+' : '−'}${number(amount)}</span></li>`;
+    }).join('') || '<li class="leer">Noch keine Buchungen in diesem Zeitraum.</li>';
+
+    const entry = (b: Booking) => `<li><time>${dateOf(Math.floor(b.tick / TICKS_PER_DAY)).split(' ').slice(0, 2).join(' ')}, ${clockOf(b.tick)}</time>
+        <div class="text">${b.text}</div><span class="wert ${b.amount >= 0 ? 'gut' : 'schlecht'}">${b.amount >= 0 ? '+' : '−'}${number(Math.abs(b.amount))}</span></li>`;
+    const journal = game.state.finance.journal.slice(-30).reverse().map(entry).join('') || '<li class="leer">Noch keine Buchungen.</li>';
+    const periods = ([[1, 'heute'], [7, '7 Tage'], [FINANCE_DAYS, `${FINANCE_DAYS} Tage`]] as const)
+      .map(([n, label]) => `<button class="klein breit" data-do="period" data-arg="${n}" data-on="f.period.${n}">${label}</button>`).join('');
+
+    return this.frame('Kassenbuch', 'Einnahmen und Ausgaben in Groschen', `<div class="blatt kassenbuch">
+      <p data-t="f.money"></p>
+      <div class="summen">
+        <div class="summe kopf"><span></span><span>Einnahmen</span><span>Ausgaben</span><span>Ergebnis</span></div>
+        ${summary('Heute', range(1))}${summary('Gestern', [book(today - 1)].filter((d) => d.day >= 0))}
+        ${summary('7 Tage', range(7))}${summary(`${FINANCE_DAYS} Tage`, range(FINANCE_DAYS))}
+      </div>
+      <h3>Die letzten 14 Tage</h3>
+      <div class="tagesbalken">${bars}</div>
+      <p class="hinweis">Grün oben: Einnahmen · Rot unten: Ausgaben.</p>
+      <h3>Posten</h3>
+      <div class="preisstufe"><span>Zeitraum</span>${periods}</div>
+      <ul class="liste">${rows}</ul>
+      <h3>Buchungen</h3>
+      <ul class="liste buchungen">${journal}</ul></div>`);
   }
 
   private marketplace(game: Game): string {

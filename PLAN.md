@@ -32,6 +32,7 @@ Konsolenfehler) und mit automatischen Tests der Simulation:
 | Kamera kehrt beim Verlassen eines Gebäudes an die gemerkte Stelle zurück | läuft |
 | Ausbau der Tischlerei: drei Stufen, neun Ausstattungen, 14 Waren, Baustelle mit Gerüst und Zimmerleuten | läuft |
 | Warenwirtschaft: Lieferanten und Nachfrage der Stadt, Konkurrenz, Jahreszeiten, Marktereignisse, Preisverlauf | läuft |
+| Laden mit Kundschaft, Kassenbuch, Nachtsprung, besser lesbare Oberfläche | läuft |
 | Texturen, Ton, weitere Berufe, Konkurrenzfamilien | offen |
 
 ![Stadt am Vormittag](docs/stadt.jpg)
@@ -107,7 +108,7 @@ Stück drückt den Erlös für das nächste. Den Vorrat bewegen Warenströme
   (Kiefernholz), Holzhauer der Köpenicker Heide (Eichenholz), Schmiede am
   Kietz (Beschläge), Sägemühle an der Wuhle (Bretter, Bohlen), fahrende
   Händler und als Konkurrent Meister Wolters Tischlerei. Sie passen ihre
-  Menge täglich an den Preis an (ein Viertel der Lücke je Tag) – lohnt es
+  Menge täglich an den Preis an (gut ein Siebtel der Lücke je Tag) – lohnt es
   sich nicht, ziehen sie sich zurück, und die Chronik meldet es.
 - **Nachfrage** der Bürger je Ware und Tag; bei hohem Preis kaufen sie
   weniger. Waren, die außer dir kaum jemand fertigt (Lehnstuhl,
