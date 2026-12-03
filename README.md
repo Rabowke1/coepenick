@@ -4,7 +4,8 @@ Wirtschaftssimulation im mittelalterlichen Coepenick für den Browser, gebaut mi
 Three.js. Alle Assets entstehen lokal per Skript in Blender, gesteuert über
 einen MCP-Server. Plan und Stand: [PLAN.md](PLAN.md).
 
-![Stadt am Vormittag](docs/stadt.jpg)
+![Oberfläche mit Auftragsbuch](docs/oberflaeche.jpg)
+![Der Knecht bringt Ware zum Markt](docs/karrenfahrt.jpg)
 ![Fluss am Abend](docs/fluss-abend.jpg)
 
 ## Voraussetzungen
@@ -26,16 +27,43 @@ npm run dev
 Danach <http://localhost:5173> öffnen. Die fertigen Modelle liegen im
 Repository; Blender wird nur zum Ändern von Assets gebraucht.
 
-Unten im Bild lässt sich die Uhrzeit verstellen und der Tageslauf anhalten
-oder raffen. Über die Adresszeile:
+## Spielen
+
+Du führst die Tischlerei an der Langen Gasse. Ein Klick auf die Werkstatt oder
+den Markt (oder das Schild darüber) öffnet das Fenster dazu.
+
+- **Aufträge:** Das Gesinde arbeitet das Auftragsbuch von oben nach unten ab.
+- **Lager, Gesinde:** Bestände, Leute einstellen und entlassen.
+- **Karren:** Lege fest, was der Knecht zum Markt bringt und was er einkauft,
+  und schicke ihn los. Er fährt nur bei Tag.
+- **Zeit:** Leertaste hält an, `1`, `2`, `3` wählen die Geschwindigkeit. Nachts
+  ruht die Werkstatt, der Markt hat von 6 bis 19 Uhr geöffnet.
+- **Kamera:** linke Maustaste dreht, rechte schiebt, Mausrad zoomt.
+
+Der Spielstand liegt im Browser und wird zu jeder vollen Spielstunde
+gesichert. Über die Adresszeile:
 
 | Parameter | Wirkung |
 | --- | --- |
-| `?zeit=19` | Uhrzeit beim Start |
-| `?tempo=0` | Spielstunden je Sekunde (0 hält die Zeit an) |
-| `?blick=markt` | Kamera: `markt`, `tischlerei`, `fluss`, `nordufer` |
+| `?neu` | Spielstand verwerfen und neu beginnen |
+| `?zeit=19` | neues Spiel, vorgespult bis zu dieser Uhrzeit, ohne Spielstand (für Tests und Bilder) |
+| `?tempo=0` | Geschwindigkeit beim Start: `0` (Pause), `1`, `3`, `10` |
+| `?blick=markt` | Kamera: `markt`, `tischlerei`, `fluss`, `nordufer`, `stadt` |
 | `?auge=x,y,z&ziel=x,y,z` | freie Kameraposition |
 | `?q=niedrig` | kleinere Schattenkarte, keine Kantenglättung |
+
+## Prüfen
+
+```bash
+npm test
+```
+
+```bash
+npm run typecheck
+```
+
+Die Tests lassen die Simulation ohne Browser laufen: Marktpreise, Wegenetz,
+Arbeitszeiten, Karrenfahrten, Spielstand.
 
 ## Assets bauen
 
@@ -71,6 +99,9 @@ assets/              Asset-Skripte (Blender-Python), Baukasten kit.py,
                      _fachwerk.py als gemeinsame Grundlage der Häuser
 public/models/       erzeugte glTF-Modelle
 src/main.js          Start, Hauptschleife, Nachbearbeitung
-src/world/           Gelände, Fluss, Himmel, Stadtplan, Stadt
+src/sim/             Simulation ohne Three.js: Waren, Markt, Wegenetz,
+                     Zeitschritt, Spielstand – mit Tests
+src/ui/              Oberfläche: Kopfbalken, Chronik, Fenster
+src/world/           Gelände, Fluss, Himmel, Stadtplan, Stadt, Figuren
 tools/blender_mcp/   MCP-Server und End-to-End-Test
 ```

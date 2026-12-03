@@ -1,0 +1,193 @@
+import { describe, expect, it } from 'vitest';
+import { createLayout } from '../world/layout.js';
+import { GOOD, GOODS } from './goods.ts';
+import * as market from './market.ts';
+import { DOOR } from './nav.ts';
+import { CART_CAPACITY, Game, TICKS_PER_HOUR, dateOf, isWorkTime } from './game.ts';
+
+const world = createLayout();
+const run = (game: Game, hours: number) => {
+  for (let i = 0; i < hours * TICKS_PER_HOUR; i++) game.tick();
+};
+const runUntil = (game: Game, hour: number) => {
+  do game.tick(); while (Math.abs(game.hours - hour) > 1e-9);
+};
+
+describe('Markt', () => {
+  it('zahlt bei ausgeglichenem Bestand den Grundpreis mit Handelsspanne', () => {
+    const stock = market.initialMarket();
+    expect(market.sellPrice(stock, 'tisch')).toBe(Math.round(GOOD.tisch.price * 0.9));
+    expect(market.buyPrice(stock, 'tisch')).toBe(Math.round(GOOD.tisch.price * 1.1));
+  });
+
+  it('drückt den Preis mit jedem verkauften Stück und erholt sich wieder', () => {
+    const stock = market.initialMarket();
+    const first = market.sellPrice(stock, 'schemel');
+    const income = market.sell(stock, 'schemel', 10);
+    expect(income).toBeLessThan(first * 10);
+    const low = market.midPrice(stock, 'schemel');
+    for (let i = 0; i < 40; i++) market.drift(stock);
+    expect(market.midPrice(stock, 'schemel')).toBeGreaterThan(low);
+    expect(market.midPrice(stock, 'schemel')).toBeCloseTo(GOOD.schemel.price, 0);
+  });
+
+  it('kauft nur, solange Geld und Ware reichen', () => {
+    const stock = market.initialMarket();
+    expect(market.buy(stock, 'eichenholz', 5, 20).bought).toBe(1);
+    stock.eichenholz = 2;
+    expect(market.buy(stock, 'eichenholz', 5, 10000).bought).toBe(2);
+  });
+});
+
+describe('Wegenetz', () => {
+  const game = Game.create(world);
+  it('verbindet jede Haustür mit Werkstatt und Markt', () => {
+    const { nav } = game;
+    for (const door of nav.doors) {
+      expect(nav.route(door, nav.yard.hobelbank), `Tür ${door}`).not.toBeNull();
+      expect(nav.route(nav.cartMarket, door), `Tür ${door}`).not.toBeNull();
+    }
+    for (const spot of [...nav.stallBack, ...nav.stallFront, ...nav.wellSpots]) {
+      expect(nav.route(nav.yard.karren, spot)).not.toBeNull();
+    }
+  });
+
+  it('führt Wege nicht durch fremde Häuser', () => {
+    const { nav } = game;
+    const route = nav.route(nav.doors[0], nav.doors[nav.doors.length - 1])!;
+    expect(route.slice(1, -1).every((n) => nav.kind[n] !== DOOR)).toBe(true);
+  });
+});
+
+describe('Tageslauf', () => {
+  it('beginnt am 1. Mai 1400 um sechs Uhr', () => {
+    const game = Game.create(world);
+    expect(game.hours).toBe(6);
+    expect(dateOf(game.day)).toBe('1. Mai 1400');
+    expect(dateOf(31)).toBe('1. Juni 1400');
+    expect(dateOf(245)).toBe('1. Januar 1401');
+  });
+
+  it('lässt nachts niemanden arbeiten und kaum jemanden auf der Gasse', () => {
+    const game = Game.create(world);
+    runUntil(game, 10);
+    const outside = () => game.state.agents.filter((a) => !a.inside).length;
+    expect(game.craftsmen.every((a) => a.act === 'arbeitet')).toBe(true);
+    expect(outside()).toBeGreaterThan(30);
+
+    runUntil(game, 12.5);
+    expect(game.craftsmen.every((a) => a.act !== 'arbeitet')).toBe(true);
+
+    runUntil(game, 2);
+    expect(isWorkTime(game.hours)).toBe(false);
+    expect(game.staff.every((a) => a.inside && a.act !== 'arbeitet')).toBe(true);
+    expect(outside()).toBeLessThanOrEqual(3); // ein paar Nachtschwärmer auf dem Heimweg
+    const before = JSON.stringify(game.state.storage);
+    run(game, 2);
+    expect(outside()).toBe(0);
+    expect(JSON.stringify(game.state.storage)).toBe(before);
+  });
+
+  it('fertigt tagsüber Waren aus dem Lager und zahlt abends Lohn', () => {
+    const game = Game.create(world);
+    const money = game.state.money;
+    runUntil(game, 19);
+    expect(game.state.storage.schemel).toBeGreaterThan(2);
+    expect(game.state.storage.kiefernholz).toBeLessThan(6);
+    expect(game.state.money).toBe(money - game.wages);
+  });
+
+  it('nimmt Lehrlingen die Meisterstücke nicht ab', () => {
+    const game = Game.create(world);
+    game.state.orders = [];
+    game.addOrder('truhe', 0);
+    game.state.storage.bretter = 40;
+    game.state.storage.eisenbeschlag = 5;
+    runUntil(game, 11.9);
+    const [geselle, lehrling] = game.craftsmen;
+    expect(geselle.job?.recipe).toBe('truhe');
+    expect(lehrling.job).toBeNull();
+  });
+});
+
+describe('Karren', () => {
+  it('prüft Lager und Tragkraft', () => {
+    const game = Game.create(world);
+    expect(game.dispatch({ sell: {}, buy: {} })).not.toBeNull();
+    expect(game.dispatch({ sell: { schrank: 1 }, buy: {} })).toMatch(/Lager/);
+    expect(game.dispatch({ sell: {}, buy: { kiefernholz: CART_CAPACITY } })).toMatch(/schwer/);
+  });
+
+  it('bringt Ware zum Markt, verkauft sie und kommt mit dem Einkauf zurück', () => {
+    const game = Game.create(world);
+    game.state.orders = [];
+    game.state.storage.schemel = 5;
+    const money = game.state.money;
+    expect(game.dispatch({ sell: { schemel: 5 }, buy: { kiefernholz: 4 } })).toBeNull();
+    expect(game.state.storage.schemel).toBe(0);
+    expect(game.dispatch({ sell: {}, buy: { kiefernholz: 1 } })).toMatch(/unterwegs/);
+
+    const phases = new Set<string>();
+    for (let i = 0; i < 8 * TICKS_PER_HOUR && game.state.trip; i++) {
+      phases.add(game.state.trip.phase);
+      game.tick();
+    }
+    expect([...phases]).toEqual(['wartet', 'laden', 'hin', 'handel', 'zurueck', 'abladen']);
+    expect(game.state.trip).toBeNull();
+    expect(game.state.storage.kiefernholz).toBe(6 + 4);
+    expect(game.state.money).toBeGreaterThan(money);
+    expect(game.state.market.schemel).toBeGreaterThan(GOOD.schemel.target);
+    expect(game.state.cart.attached).toBe(false);
+  });
+
+  it('wartet bei einem Befehl in der Nacht bis zum Morgen', () => {
+    const game = Game.create(world);
+    runUntil(game, 22);
+    game.state.storage.bretter = 10;
+    expect(game.dispatch({ sell: { bretter: 10 }, buy: {} })).toBeNull();
+    runUntil(game, 5.5);
+    expect(game.state.trip?.phase).toBe('wartet');
+    runUntil(game, 12);
+    expect(game.state.trip).toBeNull();
+  });
+
+  it('wiederholt den Dauerbefehl am nächsten Morgen', () => {
+    const game = Game.create(world);
+    game.state.orders = [];
+    game.state.storage.schemel = 3;
+    game.dispatch({ sell: { schemel: 3 }, buy: { kiefernholz: 2 }, daily: true });
+    runUntil(game, 20);
+    expect(game.state.trip).toBeNull();
+    game.state.storage.schemel = 2;
+    runUntil(game, 7.5);
+    expect(game.state.trip?.cargo.schemel).toBe(2);
+    expect(game.state.trip).not.toBeNull();
+  });
+});
+
+describe('Spielstand', () => {
+  it('ist reproduzierbar und übersteht Speichern und Laden', () => {
+    const a = Game.create(world);
+    const b = Game.create(world);
+    run(a, 5);
+    run(b, 5);
+    expect(a.serialize()).toBe(b.serialize());
+
+    const loaded = Game.load(world, a.serialize())!;
+    expect(loaded).not.toBeNull();
+    run(a, 30);
+    run(loaded, 30);
+    expect(loaded.serialize()).toBe(a.serialize());
+    expect(Game.load(world, '{"version":0}')).toBeNull();
+  });
+
+  it('hält alle Bestände ganzzahlig und nicht negativ', () => {
+    const game = Game.create(world);
+    game.hire('lehrling');
+    run(game, 60);
+    for (const good of GOODS) {
+      expect(Number.isInteger(game.state.storage[good.id])).toBe(true);
+      expect(game.state.storage[good.id]).toBeGreaterThanOrEqual(0);
+    }
+  });
+});

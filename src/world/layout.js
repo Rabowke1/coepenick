@@ -335,6 +335,6 @@ export function createLayout(seed = 1232) {
   return {
     streets, houses, workshops, gardens, beds, stalls, boats, lanterns,
     trees: { oaks, pines, bushes, fruitTrees },
-    jetty: JETTY,
+    jetty: JETTY, market: MARKET, rathaus: RATHAUS, well: WELL,
   };
 }

@@ -1,0 +1,220 @@
+/* Oberfläche: Holzbalken, Pergament, Tinte und Rubrikrot. */
+@import '@fontsource/im-fell-english/400.css';
+@import '@fontsource/im-fell-english/400-italic.css';
+@import '@fontsource/pirata-one/400.css';
+
+:root {
+  --tinte: #2b1d12;
+  --tinte-blass: #6a5540;
+  --rot: #8a2a1c;
+  --gruen: #3f5d2a;
+  --pergament: #e8d9b0;
+  --holz: #4b321f;
+  --holz-dunkel: #24150b;
+  --gold: #d9b45c;
+  --maserung: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='600' height='120'%3E%3Cfilter id='m'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.006 .28' numOctaves='3' seed='4'/%3E%3CfeColorMatrix values='0 0 0 0 .1  0 0 0 0 .05  0 0 0 0 .02  0 0 0 1.1 -.42'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23m)'/%3E%3C/svg%3E");
+  --faser: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='p'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.045' numOctaves='4' seed='9'/%3E%3CfeColorMatrix values='0 0 0 0 .42  0 0 0 0 .28  0 0 0 0 .1  0 0 0 .55 -.16'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23p)'/%3E%3C/svg%3E");
+}
+
+html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0e13; }
+canvas { display: block; }
+
+#ui {
+  position: fixed; inset: 0; pointer-events: none; user-select: none;
+  font: 16px/1.3 'IM Fell English', Georgia, serif; color: var(--tinte);
+}
+#ui button { font: inherit; color: inherit; cursor: pointer; }
+#ui button:disabled { cursor: default; opacity: 0.42; }
+#ui h1, #ui h2, #ui h3, #ui p, #ui ul, #ui ol { margin: 0; padding: 0; }
+#ui li { list-style: none; }
+#ui [hidden]:not(.meldung) { display: none !important; }
+#ui small { font-size: 13px; color: var(--tinte-blass); }
+
+.bild { width: 22px; height: 22px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
+.bild .f { fill: currentColor; fill-opacity: 0.16; }
+.bild .v { fill: currentColor; stroke-width: 1; }
+
+.holz {
+  background: var(--maserung), linear-gradient(#6a4a2e, #4a3120 55%, #3a2516);
+  color: #f1e3bf;
+}
+.pergament {
+  color: var(--tinte);
+  background:
+    radial-gradient(120% 90% at 15% 0%, rgba(255, 249, 226, 0.75), transparent 60%),
+    radial-gradient(90% 70% at 100% 100%, rgba(128, 88, 40, 0.3), transparent 65%),
+    var(--faser), var(--pergament);
+}
+
+/* ---------------------------------------------------------- Kopfbalken */
+.leiste {
+  position: absolute; left: 0; right: 0; top: 0; height: 58px; pointer-events: auto;
+  display: flex; align-items: center; gap: 16px; padding: 0 18px;
+  border-bottom: 2px solid var(--holz-dunkel);
+  box-shadow: inset 0 2px 0 rgba(255, 226, 170, 0.22), inset 0 -6px 10px rgba(0, 0, 0, 0.35), 0 6px 20px rgba(0, 0, 0, 0.55);
+}
+.wappen { display: flex; flex-direction: column; line-height: 1; min-width: 190px; }
+.wappen .name { font: 32px/1 'Pirata One', serif; color: #f4dfa6; letter-spacing: 0.5px; text-shadow: 0 2px 0 var(--holz-dunkel), 0 0 12px rgba(0, 0, 0, 0.5); }
+.wappen .unter { font-size: 13px; font-style: italic; color: #d8c49a; margin-top: 2px; }
+.mitte { margin: 0 auto; display: flex; align-items: center; gap: 14px; }
+
+.tafel {
+  display: flex; align-items: center; gap: 10px; padding: 4px 14px 5px; border-radius: 3px;
+  border: 1px solid #7b5b34; box-shadow: 0 0 0 2px var(--holz-dunkel), inset 0 0 14px rgba(120, 82, 34, 0.45), 0 2px 6px rgba(0, 0, 0, 0.5);
+}
+.tafel b { font: 24px/1 'Pirata One', serif; letter-spacing: 0.5px; }
+.tafel .zeilen { display: flex; flex-direction: column; line-height: 1.1; }
+.tafel .zeilen span { font-size: 15px; }
+
+.sonnenuhr { width: 46px; height: 25px; overflow: hidden; border-bottom: 2px solid var(--tinte); position: relative; }
+.sonnenuhr .scheibe {
+  position: absolute; left: 0; top: 2px; width: 46px; height: 46px; border-radius: 50%;
+  background: conic-gradient(from -90deg, #f1c36a 0%, #a6cbe8 9%, #7fb4e0 25%, #a6cbe8 41%, #e98f4f 50%, #2a3058 59%, #131833 75%, #2a3058 91%, #f1c36a 100%);
+  box-shadow: inset 0 0 0 1.5px var(--tinte);
+}
+.sonnenuhr .scheibe::before, .sonnenuhr .scheibe::after { content: ''; position: absolute; left: 50%; width: 11px; height: 11px; margin-left: -5.5px; border-radius: 50%; }
+.sonnenuhr .scheibe::before { top: 4px; background: #ffe9a3; box-shadow: 0 0 6px 2px #ffd76a; }
+.sonnenuhr .scheibe::after { bottom: 4px; background: #e9edf5; box-shadow: inset -3px -1px 0 #9aa3b8; }
+
+.tempo { display: flex; gap: 6px; }
+.tempo button {
+  width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; padding: 0;
+  color: #3a2410; border: 1px solid var(--holz-dunkel);
+  background: radial-gradient(circle at 35% 30%, #f3dc9a, #c79a45 60%, #8f6a2a);
+  box-shadow: inset 0 -2px 3px rgba(0, 0, 0, 0.35), 0 2px 4px rgba(0, 0, 0, 0.5);
+}
+.tempo button:hover { filter: brightness(1.1); }
+.tempo button[aria-pressed='true'] {
+  color: #f6e3c0; background: radial-gradient(circle at 35% 30%, #c2513c, #8a2a1c 60%, #5c1a10);
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.5), 0 0 0 2px rgba(244, 223, 166, 0.45);
+}
+.kasse .bild { width: 26px; height: 26px; color: #7a5412; }
+.menue { display: flex; gap: 8px; }
+
+.knopf {
+  padding: 5px 13px 6px; border-radius: 3px; border: 1px solid var(--holz-dunkel); color: #f3e6c4 !important;
+  background: var(--maserung), linear-gradient(#73512f, #4b321f);
+  box-shadow: inset 0 1px 0 rgba(255, 232, 180, 0.3), 0 1px 3px rgba(0, 0, 0, 0.45);
+}
+.knopf:hover:not(:disabled) { filter: brightness(1.15); }
+.knopf:active:not(:disabled) { transform: translateY(1px); }
+.knopf.siegel { background: radial-gradient(120% 140% at 30% 0%, #c0503a, #8a2a1c 55%, #651c11); border-color: #3d0f08; font-size: 18px; padding: 7px 18px 8px; }
+.knopf.blass { background: none; color: var(--tinte) !important; border-color: rgba(43, 29, 18, 0.45); box-shadow: none; padding: 2px 9px 3px; font-size: 14px; }
+.knopf.blass:hover:not(:disabled) { background: rgba(138, 42, 28, 0.12); filter: none; }
+
+/* ---------------------------------------------------------- Schilder über Gebäuden */
+.schilder { position: absolute; inset: 0; overflow: hidden; }
+.schild {
+  position: absolute; left: 0; top: 0; pointer-events: auto; display: flex; align-items: center; gap: 7px;
+  padding: 4px 12px 5px 9px; border-radius: 3px; border: 1px solid var(--holz-dunkel); white-space: nowrap;
+  font: 20px/1 'Pirata One', serif; letter-spacing: 0.4px; color: #f4dfa6 !important;
+  box-shadow: inset 0 1px 0 rgba(255, 226, 170, 0.3), 0 4px 10px rgba(0, 0, 0, 0.55);
+  will-change: transform;
+}
+.schild::after { content: ''; position: absolute; left: 50%; top: 100%; width: 2px; height: 14px; margin-left: -1px; background: var(--holz-dunkel); }
+.schild:hover { filter: brightness(1.2); }
+.schild[aria-pressed='true'] { box-shadow: 0 0 0 2px #f4dfa6, 0 4px 10px rgba(0, 0, 0, 0.55); }
+
+/* ---------------------------------------------------------- Chronik */
+.chronik {
+  position: absolute; left: 16px; bottom: 16px; width: 380px; pointer-events: auto; border-radius: 3px;
+  border: 1px solid #7b5b34; box-shadow: 0 0 0 3px var(--holz-dunkel), 0 10px 30px rgba(0, 0, 0, 0.55), inset 0 0 30px rgba(120, 82, 34, 0.35);
+}
+.chronik header { display: flex; align-items: center; justify-content: space-between; padding: 5px 12px 2px; }
+.chronik h2 { font: 22px/1.1 'Pirata One', serif; color: var(--rot); font-weight: 400; }
+.chronik ol { max-height: 132px; overflow-y: auto; padding: 0 12px 8px !important; font-size: 15px; }
+.chronik.zu ol { display: none; }
+.chronik li { padding: 3px 0; border-top: 1px solid rgba(43, 29, 18, 0.16); }
+.chronik time { font-style: italic; color: var(--tinte-blass); margin-right: 5px; }
+.chronik li.gut { color: var(--gruen); }
+.chronik li.schlecht { color: var(--rot); }
+
+/* ---------------------------------------------------------- Fenster */
+.fenster {
+  position: absolute; right: 16px; top: 76px; width: 420px; max-height: calc(100% - 96px); pointer-events: auto;
+  display: flex; flex-direction: column; border-radius: 4px; border: 1px solid #7b5b34;
+  box-shadow: 0 0 0 4px var(--holz-dunkel), 0 0 0 6px #7b5b34, 0 16px 44px rgba(0, 0, 0, 0.65), inset 0 0 46px rgba(120, 82, 34, 0.4);
+}
+.fenster[hidden] { display: none; }
+.fenster > header { display: flex; align-items: baseline; gap: 10px; padding: 10px 16px 0; }
+.fenster h1 { font: 36px/1 'Pirata One', serif; font-weight: 400; color: var(--rot); }
+.fenster h1::first-letter { font-size: 46px; }
+.fenster > header small { flex: 1; font-style: italic; }
+.fenster .schliessen { background: none; border: 0; padding: 2px; color: var(--tinte); align-self: center; }
+.fenster .schliessen:hover { color: var(--rot); }
+
+.reiter { display: flex; gap: 2px; padding: 8px 14px 0; border-bottom: 2px solid var(--tinte); }
+.reiter button {
+  display: flex; align-items: center; gap: 5px; padding: 4px 10px 5px; background: rgba(43, 29, 18, 0.07);
+  border: 1px solid rgba(43, 29, 18, 0.35); border-bottom: 0; border-radius: 4px 4px 0 0; font-size: 16px;
+}
+.reiter button[aria-pressed='true'] { background: var(--tinte); color: #f1e3bf !important; }
+.reiter .bild { width: 18px; height: 18px; }
+
+.blatt { overflow-y: auto; padding: 10px 16px 14px; display: flex; flex-direction: column; gap: 10px; }
+.blatt h3 { font: 21px/1.1 'Pirata One', serif; font-weight: 400; color: var(--rot); margin-top: 4px !important; }
+.blatt p { font-size: 15px; }
+.blatt ::-webkit-scrollbar, .chronik ::-webkit-scrollbar { width: 8px; }
+.blatt::-webkit-scrollbar, .chronik ol::-webkit-scrollbar { width: 8px; }
+.blatt::-webkit-scrollbar-thumb, .chronik ol::-webkit-scrollbar-thumb { background: rgba(75, 50, 31, 0.55); border-radius: 4px; }
+
+.liste { display: flex; flex-direction: column; }
+.liste > li { display: flex; align-items: center; gap: 9px; padding: 5px 0; border-top: 1px solid rgba(43, 29, 18, 0.2); min-height: 34px; }
+.liste > li:last-child { border-bottom: 1px solid rgba(43, 29, 18, 0.2); }
+.liste .text { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.15; }
+.liste .text b { font-weight: 400; font-size: 17px; }
+.liste .text em { font-size: 14px; color: var(--tinte-blass); }
+.liste .wert { min-width: 44px; text-align: right; font-size: 17px; font-variant-numeric: tabular-nums; }
+.liste li.leer { color: var(--tinte-blass); font-style: italic; }
+.kopfzeile { font-size: 13px; color: var(--tinte-blass); font-style: italic; border-top: 0 !important; min-height: 0 !important; padding-bottom: 2px !important; }
+
+.zaehler { display: flex; align-items: center; gap: 3px; }
+.zaehler output { min-width: 26px; text-align: center; font-size: 17px; font-variant-numeric: tabular-nums; }
+.klein {
+  width: 24px; height: 24px; padding: 0; display: grid; place-items: center; border-radius: 3px; line-height: 1;
+  background: rgba(43, 29, 18, 0.08); border: 1px solid rgba(43, 29, 18, 0.45); font-size: 16px;
+}
+.klein:hover:not(:disabled) { background: rgba(138, 42, 28, 0.18); }
+.klein[aria-pressed='true'] { background: var(--rot); color: #f6e3c0 !important; border-color: #3d0f08; }
+.klein.breit { width: auto; padding: 0 7px; font-size: 14px; }
+.klein .bild { width: 14px; height: 14px; }
+
+.rezepte { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+.rezept {
+  display: grid; grid-template-columns: 26px 1fr; column-gap: 8px; align-items: center; align-content: center; text-align: left; padding: 6px 9px;
+  background: rgba(255, 250, 232, 0.4); border: 1px solid rgba(43, 29, 18, 0.4); border-radius: 3px;
+}
+.rezept:hover { background: rgba(138, 42, 28, 0.12); border-color: var(--rot); }
+.rezept .bild { width: 26px; height: 26px; grid-row: span 2; }
+.rezept b { font-weight: 400; font-size: 17px; }
+.rezept small { grid-column: 2; }
+.rezept .meister { color: var(--rot); font-style: italic; }
+
+.balken { height: 7px; border: 1px solid rgba(43, 29, 18, 0.55); border-radius: 2px; background: rgba(43, 29, 18, 0.08); overflow: hidden; }
+.balken i { display: block; height: 100%; width: 0; background: linear-gradient(#a8432f, #7c2416); transition: width 0.25s linear; }
+.balken.gruen i { background: linear-gradient(#6b8a45, #3f5d2a); }
+.mass { display: flex; align-items: center; gap: 8px; font-size: 15px; }
+.mass .balken { flex: 1; }
+.mass span:first-child { min-width: 86px; }
+.mass span:last-child { min-width: 62px; text-align: right; font-variant-numeric: tabular-nums; }
+
+.fuss { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.fuss label { display: flex; align-items: center; gap: 6px; font-size: 15px; flex: 1; cursor: pointer; }
+.fuss input { accent-color: var(--rot); width: 16px; height: 16px; }
+.hinweis { font-style: italic; color: var(--tinte-blass); font-size: 14px !important; }
+.pfeil-hoch { color: var(--gruen); }
+.pfeil-runter { color: var(--rot); }
+
+/* ---------------------------------------------------------- Meldung */
+.meldung {
+  position: absolute; left: 50%; top: 74px; transform: translateX(-50%); padding: 7px 18px; border-radius: 3px;
+  border: 1px solid #3d0f08; background: radial-gradient(120% 140% at 30% 0%, #c0503a, #8a2a1c 55%, #651c11);
+  color: #f6e3c0; font-size: 17px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55); transition: opacity 0.3s; pointer-events: none;
+}
+.meldung[hidden] { display: block; opacity: 0; }
+
+@media (max-width: 1100px) {
+  .wappen .unter, .menue { display: none; }
+  .wappen { min-width: 0; }
+  .chronik { width: 300px; }
+}

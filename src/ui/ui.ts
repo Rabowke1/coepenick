@@ -1,0 +1,504 @@
+// Oberfläche über der Szene: Kopfbalken mit Zeit und Kasse, Chronik, Schilder
+// über den Gebäuden und die Fenster für Werkstatt und Markt.
+//
+// Der Aufbau eines Fensters wird nur neu geschrieben, wenn sich seine Gliederung
+// ändert (anderer Reiter, neuer Auftrag, neues Gesinde). Zahlen und Balken
+// laufen über data-Attribute und werden mehrmals je Sekunde nachgetragen – so
+// verschwindet kein Knopf unter dem Mauszeiger.
+import { GOOD, GOODS, RECIPE, RECIPES, weightOf, type Amounts, type GoodId, type RecipeId } from '../sim/goods.ts';
+import * as market from '../sim/market.ts';
+import {
+  CART_CAPACITY, HIRE, MARKET_CLOSE, MARKET_OPEN, MAX_CRAFTSMEN, STORAGE_CAPACITY, TICKS_PER_DAY, WORK_SHIFTS,
+  clockOf, dateOf, isWorkTime, type Game,
+} from '../sim/game.ts';
+import { icon } from './icons.ts';
+import './style.css';
+
+export type Place = 'tischlerei' | 'markt';
+type Tab = 'auftraege' | 'lager' | 'gesinde' | 'karren';
+type Value = string | number | boolean;
+
+export interface Host {
+  game(): Game;
+  speed(): number;
+  setSpeed(speed: number): void;
+  newGame(): void;
+  save(): void;
+  focus(place: Place): void;
+}
+
+const SPEEDS: [number, string, string][] = [
+  [0, 'pause', 'Zeit anhalten (Leertaste)'],
+  [1, 'lauf1', 'Gemächlich (1)'],
+  [3, 'lauf2', 'Zügig (2)'],
+  [10, 'lauf3', 'Im Flug (3)'],
+];
+const TABS: [Tab, string, string][] = [
+  ['auftraege', 'buch', 'Aufträge'],
+  ['lager', 'lager', 'Lager'],
+  ['gesinde', 'person', 'Gesinde'],
+  ['karren', 'karren', 'Karren'],
+];
+const ROLE_NAMES: Record<string, string> = { geselle: 'Geselle', lehrling: 'Lehrling', knecht: 'Knecht' };
+const BINDINGS = ['t', 'w', 'off', 'on', 'hide', 'rot', 'class'] as const;
+
+const number = (n: number) => Math.round(n).toLocaleString('de-DE');
+const duration = (hours: number) => `${Number.isInteger(hours) ? hours : `${Math.floor(hours)}½`} Std.`;
+const listing = (amounts: Amounts) =>
+  GOODS.filter((g) => (amounts[g.id] ?? 0) > 0).map((g) => `${amounts[g.id]} ${g.name}`).join(', ');
+
+export class Interface {
+  private root: HTMLElement;
+  private signs: HTMLElement;
+  private chronicle: HTMLElement;
+  private window: HTMLElement;
+  private toast: HTMLElement;
+  private panel: Place | null = null;
+  private tab: Tab = 'auftraege';
+  private plan = { sell: {} as Amounts, buy: {} as Amounts, daily: false };
+  private structure = '';
+  private logKey = '';
+  private bound: { element: HTMLElement; kind: (typeof BINDINGS)[number]; key: string; last: Value | undefined }[] = [];
+  private resume = 1;
+  private toastTimer = 0;
+  private armed = 0;
+  private lastRefresh = 0;
+
+  constructor(private host: Host) {
+    this.root = document.getElementById('ui')!;
+    this.root.innerHTML = `
+      <div class="schilder">
+        <button class="schild holz" data-do="open" data-arg="tischlerei" data-on="open.tischlerei">${icon('hobel')}Tischlerei</button>
+        <button class="schild holz" data-do="open" data-arg="markt" data-on="open.markt">${icon('markt')}Markt</button>
+      </div>
+      <header class="leiste holz">
+        <div class="wappen"><span class="name">Coepenick</span><span class="unter">Tischlerei an der Langen Gasse</span></div>
+        <div class="mitte">
+          <div class="tafel pergament" title="Tageszeit">
+            <div class="sonnenuhr"><div class="scheibe" data-rot="dial"></div></div>
+            <b data-t="clock"></b>
+            <div class="zeilen"><span data-t="date"></span><small data-t="phase"></small></div>
+          </div>
+          <div class="tempo" role="group" aria-label="Geschwindigkeit">
+            ${SPEEDS.map(([speed, name, title]) => `<button data-do="speed" data-arg="${speed}" data-on="speed.${speed}" title="${title}" aria-label="${title}">${icon(name)}</button>`).join('')}
+          </div>
+        </div>
+        <div class="tafel pergament kasse" title="Kasse">${icon('muenze')}<b data-t="money"></b><div class="zeilen"><span>Groschen</span><small data-t="wages"></small></div></div>
+        <div class="menue">
+          <button class="knopf" data-do="save">Speichern</button>
+          <button class="knopf" data-do="new">Neues Spiel</button>
+        </div>
+      </header>
+      <aside class="chronik pergament">
+        <header><h2>Chronik</h2><button class="klein" data-do="log-toggle" title="Chronik ein- und ausklappen">${icon('ab')}</button></header>
+        <ol></ol>
+      </aside>
+      <section class="fenster pergament" hidden></section>
+      <div class="meldung" role="status" hidden></div>`;
+    this.signs = this.root.querySelector('.schilder')!;
+    this.chronicle = this.root.querySelector('.chronik')!;
+    this.window = this.root.querySelector('.fenster')!;
+    this.toast = this.root.querySelector('.meldung')!;
+    this.collect();
+
+    this.root.addEventListener('click', (event) => {
+      const target = (event.target as HTMLElement).closest<HTMLElement>('[data-do]');
+      if (!target || (target as HTMLButtonElement).disabled) return;
+      this.act(target.dataset.do!, target.dataset.arg ?? '', event.shiftKey ? 5 : 1);
+      this.update(true);
+    });
+    this.root.addEventListener('change', (event) => {
+      const target = event.target as HTMLInputElement;
+      if (target.dataset.check === 'daily') this.plan.daily = target.checked;
+    });
+    window.addEventListener('keydown', (event) => {
+      if (event.target instanceof HTMLInputElement || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.code === 'Space') {
+        event.preventDefault();
+        this.setSpeed(this.host.speed() === 0 ? this.resume : 0);
+      } else if (event.key >= '1' && event.key <= '3') this.setSpeed(SPEEDS[Number(event.key)][0]);
+      else if (event.key === 'Escape') this.open(null);
+      else return;
+      this.update(true);
+    });
+  }
+
+  /** Öffnet das Fenster eines Gebäudes; null schließt es. */
+  open(place: Place | null): void {
+    this.panel = place;
+    this.update(true);
+  }
+
+  /** Meldung für ein paar Sekunden unter dem Kopfbalken. */
+  flash(text: string): void {
+    this.toast.textContent = text;
+    this.toast.hidden = false;
+    window.clearTimeout(this.toastTimer);
+    this.toastTimer = window.setTimeout(() => (this.toast.hidden = true), 3600);
+  }
+
+  /** Setzt ein Schild an seinen Bildschirmort (in CSS-Pixeln). */
+  anchor(place: Place, x: number, y: number, visible: boolean): void {
+    const sign = this.signs.querySelector<HTMLElement>(`[data-arg="${place}"]`)!;
+    sign.style.display = visible ? '' : 'none';
+    if (visible) sign.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px) translate(-50%, -100%) translateY(-14px)`;
+  }
+
+  /** Jedes Bild aufrufen; schreibt nur, was sich geändert hat. */
+  update(force = false): void {
+    const now = performance.now();
+    if (!force && now - this.lastRefresh < 90) return;
+    this.lastRefresh = now;
+    const game = this.host.game();
+    const s = game.state;
+
+    const structure = [
+      this.panel, this.tab,
+      s.orders.map((o) => o.id).join(','),
+      game.staff.map((a) => a.id).join(','),
+    ].join('|');
+    if (structure !== this.structure) {
+      this.structure = structure;
+      const scroll = this.window.querySelector('.blatt')?.scrollTop ?? 0;
+      this.window.hidden = this.panel === null;
+      this.window.innerHTML = this.panel === 'tischlerei' ? this.workshop(game) : this.panel === 'markt' ? this.marketplace() : '';
+      const sheet = this.window.querySelector('.blatt');
+      if (sheet) sheet.scrollTop = scroll;
+      this.collect();
+    }
+
+    const logKey = `${s.log.length}:${s.log[s.log.length - 1]?.tick}`;
+    if (logKey !== this.logKey) {
+      this.logKey = logKey;
+      this.chronicle.querySelector('ol')!.innerHTML = [...s.log].reverse().slice(0, 30).map((entry) => {
+        const day = dateOf(Math.floor(entry.tick / TICKS_PER_DAY)).replace(/ \d+$/, '');
+        return `<li class="${entry.tone}"><time>${day}, ${clockOf(entry.tick)}</time>${entry.text}</li>`;
+      }).join('');
+    }
+
+    const values = this.values(game);
+    for (const binding of this.bound) {
+      const value = values[binding.key];
+      if (value === binding.last) continue;
+      binding.last = value;
+      const { element } = binding;
+      switch (binding.kind) {
+        case 't': element.textContent = String(value ?? ''); break;
+        case 'w': element.style.width = `${Math.max(0, Math.min(100, Number(value) || 0))}%`; break;
+        case 'off': (element as HTMLButtonElement).disabled = Boolean(value); break;
+        case 'on': element.setAttribute('aria-pressed', String(Boolean(value))); break;
+        case 'hide': element.hidden = Boolean(value); break;
+        case 'rot': element.style.transform = `rotate(${value}deg)`; break;
+        case 'class': element.className = String(value ?? ''); break;
+      }
+    }
+  }
+
+  private collect(): void {
+    this.bound = [];
+    for (const kind of BINDINGS) {
+      for (const element of this.root.querySelectorAll<HTMLElement>(`[data-${kind}]`)) {
+        this.bound.push({ element, kind, key: element.dataset[kind]!, last: undefined });
+      }
+    }
+  }
+
+  private setSpeed(speed: number): void {
+    if (speed > 0) this.resume = speed;
+    this.host.setSpeed(speed);
+  }
+
+  // ------------------------------------------------------------ Befehle
+
+  private act(name: string, arg: string, step: number): void {
+    const game = this.host.game();
+    const order = game.state.orders.find((o) => o.id === Number(arg));
+    switch (name) {
+      case 'speed': this.setSpeed(Number(arg)); break;
+      case 'save': this.host.save(); this.flash('Spielstand gesichert.'); break;
+      case 'new':
+        if (performance.now() < this.armed) {
+          this.armed = 0;
+          this.plan = { sell: {}, buy: {}, daily: false };
+          this.host.newGame();
+        } else {
+          this.armed = performance.now() + 4000;
+          this.flash('Noch einmal klicken, um von vorn zu beginnen – der Spielstand geht verloren.');
+        }
+        break;
+      case 'open':
+        this.panel = this.panel === arg ? null : (arg as Place);
+        if (this.panel) this.host.focus(this.panel);
+        break;
+      case 'close': this.panel = null; break;
+      case 'tab': this.tab = arg as Tab; break;
+      case 'log-toggle': this.chronicle.classList.toggle('zu'); break;
+
+      case 'order-add': game.addOrder(arg as RecipeId, step === 5 ? 5 : 1); break;
+      case 'order-more': if (order && order.total > 0) game.setOrderTotal(order.id, order.total + step); break;
+      case 'order-less': if (order && order.total > 0) game.setOrderTotal(order.id, Math.max(order.done + 1, order.total - step)); break;
+      case 'order-endless': if (order) game.setOrderTotal(order.id, order.total === 0 ? order.done + 1 : 0); break;
+      case 'order-up': game.moveOrder(Number(arg), -1); this.structure = ''; break;
+      case 'order-down': game.moveOrder(Number(arg), 1); this.structure = ''; break;
+      case 'order-remove': game.removeOrder(Number(arg)); break;
+
+      case 'hire': this.report(game.hire(arg as 'geselle' | 'lehrling')); break;
+      case 'dismiss': game.dismiss(Number(arg)); break;
+
+      case 'plan': {
+        const [list, id, change] = arg.split(':') as ['sell' | 'buy', GoodId, string];
+        const amounts = this.plan[list];
+        const limit = list === 'sell' ? game.state.storage[id] : Math.floor(CART_CAPACITY / GOOD[id].weight);
+        const next = change === 'all' ? limit : (amounts[id] ?? 0) + Number(change) * step;
+        amounts[id] = Math.max(0, Math.min(limit, next));
+        break;
+      }
+      case 'dispatch': {
+        const error = game.dispatch(this.plan);
+        this.report(error);
+        if (!error) {
+          this.plan = { sell: {}, buy: {}, daily: false };
+          this.structure = '';
+        }
+        break;
+      }
+      case 'daily-cancel': game.cancelDaily(); break;
+    }
+  }
+
+  private report(error: string | null): void {
+    if (error) this.flash(error);
+  }
+
+  // ------------------------------------------------------------ Werte
+
+  private values(game: Game): Record<string, Value> {
+    const s = game.state;
+    const hours = game.hours;
+    const speed = this.host.speed();
+    const v: Record<string, Value> = {
+      clock: clockOf(s.tick),
+      date: dateOf(game.day),
+      phase: (hours < 4.5 || hours >= 21.5 ? 'Nacht' : hours < MARKET_OPEN ? 'Morgengrauen' : isWorkTime(hours) ? 'Arbeitszeit'
+        : hours < WORK_SHIFTS[1][0] ? 'Mittagsruhe' : 'Feierabend') + (speed === 0 ? ' · Zeit steht' : ''),
+      dial: Math.round((hours - 12) * 15),
+      money: number(s.money),
+      wages: `Löhne ${game.wages} am Abend`,
+      'open.tischlerei': this.panel === 'tischlerei',
+      'open.markt': this.panel === 'markt',
+    };
+    for (const [value] of SPEEDS) v[`speed.${value}`] = speed === value;
+    if (this.panel === 'markt') this.marketValues(game, v);
+    if (this.panel === 'tischlerei') {
+      for (const [tab] of TABS) v[`tab.${tab}`] = this.tab === tab;
+      if (this.tab === 'auftraege') this.orderValues(game, v);
+      if (this.tab === 'lager') this.storageValues(game, v);
+      if (this.tab === 'gesinde') this.staffValues(game, v);
+      if (this.tab === 'karren') this.cartValues(game, v);
+    }
+    return v;
+  }
+
+  private marketValues(game: Game, v: Record<string, Value>): void {
+    const stock = game.state.market;
+    v['m.open'] = game.marketOpen
+      ? `Der Markt ist geöffnet, bis ${MARKET_CLOSE} Uhr.`
+      : `Der Markt ruht. Die Stände öffnen um ${MARKET_OPEN} Uhr.`;
+    for (const good of GOODS) {
+      const trend = market.trend(stock, good.id);
+      v[`m.stock.${good.id}`] = Math.round(stock[good.id]);
+      v[`m.sell.${good.id}`] = market.sellPrice(stock, good.id);
+      v[`m.buy.${good.id}`] = market.buyPrice(stock, good.id);
+      v[`m.trend.${good.id}`] = trend > 0 ? '▲ begehrt' : trend < 0 ? '▼ reichlich' : 'üblicher Preis';
+      v[`m.tone.${good.id}`] = trend > 0 ? 'pfeil-hoch' : trend < 0 ? 'pfeil-runter' : '';
+    }
+  }
+
+  private orderValues(game: Game, v: Record<string, Value>): void {
+    for (const order of game.state.orders) {
+      const running = game.state.agents.filter((a) => a.job?.order === order.id).length;
+      v[`o.total.${order.id}`] = order.total === 0 ? '∞' : order.total;
+      v[`o.endless.${order.id}`] = order.total === 0;
+      v[`o.fixed.${order.id}`] = order.total === 0;
+      v[`o.state.${order.id}`] = (order.total === 0 ? `${order.done} gefertigt` : `${order.done} von ${order.total} fertig`)
+        + (running > 0 ? ' · in Arbeit' : '');
+    }
+  }
+
+  private storageValues(game: Game, v: Record<string, Value>): void {
+    for (const good of GOODS) v[`s.${good.id}`] = game.state.storage[good.id];
+    v['s.text'] = `${game.storageWeight} / ${STORAGE_CAPACITY}`;
+    v['s.fill'] = (game.storageWeight / STORAGE_CAPACITY) * 100;
+  }
+
+  private staffValues(game: Game, v: Record<string, Value>): void {
+    for (const agent of game.staff) {
+      v[`w.status.${agent.id}`] = game.workerStatus(agent);
+      v[`w.progress.${agent.id}`] = agent.job ? (agent.job.progress / agent.job.need) * 100 : 0;
+      v[`w.idle.${agent.id}`] = !agent.job;
+    }
+    const full = game.craftsmen.length >= MAX_CRAFTSMEN;
+    v['hire.geselle'] = full || game.state.money < HIRE.geselle.fee;
+    v['hire.lehrling'] = full || game.state.money < HIRE.lehrling.fee;
+    v['hire.note'] = full
+      ? 'Alle vier Arbeitsplätze sind besetzt.'
+      : `Noch ${MAX_CRAFTSMEN - game.craftsmen.length} von ${MAX_CRAFTSMEN} Arbeitsplätzen frei.`;
+  }
+
+  private cartValues(game: Game, v: Record<string, Value>): void {
+    const s = game.state;
+    const { sell, buy } = this.plan;
+    for (const good of GOODS) {
+      sell[good.id] = Math.min(sell[good.id] ?? 0, s.storage[good.id]);
+      v[`p.sell.${good.id}`] = sell[good.id]!;
+      v[`p.buy.${good.id}`] = buy[good.id] ?? 0;
+      v[`p.stock.${good.id}`] = `${s.storage[good.id]} im Lager · ${market.sellPrice(s.market, good.id)} Gr.`;
+      v[`p.cost.${good.id}`] = `${s.storage[good.id]} im Lager · ${market.buyPrice(s.market, good.id)} Gr.`;
+      v[`p.none.${good.id}`] = s.storage[good.id] === 0;
+    }
+    v['p.nothing'] = GOODS.some((g) => s.storage[g.id] > 0);
+    const out = weightOf(sell);
+    const back = weightOf(buy);
+    v['p.out'] = `${out} / ${CART_CAPACITY}`;
+    v['p.out.fill'] = (out / CART_CAPACITY) * 100;
+    v['p.back'] = `${back} / ${CART_CAPACITY}`;
+    v['p.back.fill'] = (back / CART_CAPACITY) * 100;
+
+    // Schätzung mit den Preisen von jetzt; jedes Stück drückt den Preis
+    const copy = { ...s.market };
+    let income = 0;
+    let cost = 0;
+    for (const good of GOODS) income += market.sell(copy, good.id, sell[good.id] ?? 0);
+    for (const good of GOODS) cost += market.buy(copy, good.id, buy[good.id] ?? 0, Infinity).cost;
+    v['p.estimate'] = out + back === 0
+      ? 'Wähle, was der Knecht zum Markt bringen und was er mitbringen soll.'
+      : `Voraussichtlich ${number(income)} Gr. Erlös, ${number(cost)} Gr. für den Einkauf.`;
+
+    const trip = s.trip;
+    v['p.status'] = `${game.staff.find((a) => a.role === 'knecht')?.name ?? 'Der Knecht'} ${game.tripStatus()}.`;
+    v['p.cargo'] = trip && weightOf(trip.cargo) > 0 ? `Auf dem Karren: ${listing(trip.cargo)}.` : '';
+    v['p.busy'] = trip !== null || out + back === 0 || out > CART_CAPACITY || back > CART_CAPACITY;
+    v['p.go'] = trip ? 'Karren ist unterwegs' : 'Karren losschicken';
+    v['p.daily'] = s.daily
+      ? `Jeden Morgen um sieben: ${[listing(s.daily.sell) && `${listing(s.daily.sell)} verkaufen`, listing(s.daily.buy) && `${listing(s.daily.buy)} kaufen`].filter(Boolean).join(', ')}.`
+      : '';
+    v['p.nodaily'] = s.daily === null;
+  }
+
+  // ------------------------------------------------------------ Aufbau
+
+  private frame(title: string, subtitle: string, body: string): string {
+    return `<header><h1>${title}</h1><small>${subtitle}</small>
+      <button class="schliessen" data-do="close" title="Schließen (Esc)" aria-label="Schließen">${icon('zu')}</button></header>${body}`;
+  }
+
+  private workshop(game: Game): string {
+    const tabs = TABS.map(([tab, image, label]) =>
+      `<button data-do="tab" data-arg="${tab}" data-on="tab.${tab}">${icon(image)}${label}</button>`).join('');
+    const sheet = { auftraege: () => this.orders(game), lager: () => this.storage(), gesinde: () => this.staff(game), karren: () => this.cart() }[this.tab]();
+    return this.frame('Tischlerei', 'deine Werkstatt an der Langen Gasse', `<nav class="reiter">${tabs}</nav><div class="blatt">${sheet}</div>`);
+  }
+
+  private orders(game: Game): string {
+    const rows = game.state.orders.map((order) => {
+      const recipe = RECIPE[order.recipe];
+      const id = order.id;
+      return `<li>${icon(recipe.output)}
+        <div class="text"><b>${recipe.name}</b><small data-t="o.state.${id}"></small></div>
+        <div class="zaehler">
+          <button class="klein" data-do="order-less" data-arg="${id}" data-off="o.fixed.${id}" title="weniger">−</button>
+          <output data-t="o.total.${id}"></output>
+          <button class="klein" data-do="order-more" data-arg="${id}" data-off="o.fixed.${id}" title="mehr (Umschalt: 5)">+</button>
+          <button class="klein" data-do="order-endless" data-arg="${id}" data-on="o.endless.${id}" title="Dauerauftrag">∞</button>
+        </div>
+        <div class="zaehler">
+          <button class="klein" data-do="order-up" data-arg="${id}" title="vorziehen">${icon('auf')}</button>
+          <button class="klein" data-do="order-down" data-arg="${id}" title="zurückstellen">${icon('ab')}</button>
+          <button class="klein" data-do="order-remove" data-arg="${id}" title="streichen">${icon('zu')}</button>
+        </div></li>`;
+    }).join('');
+    const recipes = RECIPES.map((recipe) => `<button class="rezept" data-do="order-add" data-arg="${recipe.id}" title="Auftrag anlegen (Umschalt: 5 Stück)">
+        ${icon(recipe.output)}<b>${recipe.amount > 1 ? `${recipe.amount} ` : ''}${GOOD[recipe.output].name}</b>
+        <small>${listing(recipe.inputs)} · ${duration(recipe.hours)}</small>
+        ${recipe.master ? '<small class="meister">nur ein Geselle</small>' : ''}
+      </button>`).join('');
+    return `
+      <p>Das Gesinde arbeitet das Buch von oben nach unten ab: Jeder nimmt den ersten Auftrag, für den Material im Lager liegt.</p>
+      <ul class="liste">${rows || '<li class="leer">Das Auftragsbuch ist leer – die Werkstatt ruht.</li>'}</ul>
+      <h3>Neuer Auftrag</h3>
+      <div class="rezepte">${recipes}</div>
+      <p class="hinweis">Gearbeitet wird von ${WORK_SHIFTS[0][0]} bis ${WORK_SHIFTS[0][1]} und von ${WORK_SHIFTS[1][0]} bis ${WORK_SHIFTS[1][1]} Uhr. Nachts ruht die Werkstatt.</p>`;
+  }
+
+  private storage(): string {
+    const rows = GOODS.map((good) => `<li>${icon(good.id)}
+        <div class="text"><b>${good.name}</b></div>
+        <small>je ${good.weight} Last</small><span class="wert" data-t="s.${good.id}"></span></li>`).join('');
+    return `
+      <div class="mass"><span>Lagerplatz</span><div class="balken gruen"><i data-w="s.fill"></i></div><span data-t="s.text"></span></div>
+      <ul class="liste">${rows}</ul>
+      <p class="hinweis">Ist das Lager voll, bleibt die Arbeit liegen. Der Karren schafft Platz.</p>`;
+  }
+
+  private staff(game: Game): string {
+    const rows = game.staff.map((agent) => `<li>${icon(agent.role === 'knecht' ? 'karren' : 'person')}
+        <div class="text"><b>${agent.name} <em>${ROLE_NAMES[agent.role]} · ${agent.wage} Gr. am Tag</em></b>
+          <small data-t="w.status.${agent.id}"></small>
+          ${agent.role === 'knecht' ? '' : `<div class="balken" data-hide="w.idle.${agent.id}"><i data-w="w.progress.${agent.id}"></i></div>`}
+        </div>
+        ${agent.role === 'knecht' ? '' : `<button class="knopf blass" data-do="dismiss" data-arg="${agent.id}">entlassen</button>`}</li>`).join('');
+    const offer = (role: 'geselle' | 'lehrling', text: string) => `<button class="rezept" data-do="hire" data-arg="${role}" data-off="hire.${role}">
+        ${icon('person')}<b>${HIRE[role].label} einstellen</b>
+        <small>${HIRE[role].fee} Gr. Handgeld · ${HIRE[role].wage} Gr. am Tag</small><small>${text}</small></button>`;
+    return `
+      <ul class="liste">${rows}</ul>
+      <h3>Neue Leute</h3>
+      <div class="rezepte">${offer('geselle', 'beherrscht jedes Stück')}${offer('lehrling', 'langsamer, keine Truhen und Schränke')}</div>
+      <p class="hinweis" data-t="hire.note"></p>
+      <p class="hinweis">Der Lohn wird jeden Abend um ${WORK_SHIFTS[1][1]} Uhr ausgezahlt.</p>`;
+  }
+
+  private cart(): string {
+    const stepper = (list: 'sell' | 'buy', good: GoodId) => `<div class="zaehler">
+        <button class="klein" data-do="plan" data-arg="${list}:${good}:-1" title="weniger (Umschalt: 5)">−</button>
+        <output data-t="p.${list}.${good}"></output>
+        <button class="klein" data-do="plan" data-arg="${list}:${good}:1" title="mehr (Umschalt: 5)">+</button>
+        ${list === 'sell' ? `<button class="klein breit" data-do="plan" data-arg="sell:${good}:all">alles</button>` : ''}
+      </div>`;
+    const selling = GOODS.map((good) => `<li data-hide="p.none.${good.id}">${icon(good.id)}
+        <div class="text"><b>${good.name}</b><small data-t="p.stock.${good.id}"></small></div>${stepper('sell', good.id)}</li>`).join('');
+    const buying = GOODS.filter((good) => good.purchase).map((good) => `<li>${icon(good.id)}
+        <div class="text"><b>${good.name}</b><small data-t="p.cost.${good.id}"></small></div>${stepper('buy', good.id)}</li>`).join('');
+    return `
+      <p><span data-t="p.status"></span> <span data-t="p.cargo"></span></p>
+      <h3>Zum Markt bringen</h3>
+      <ul class="liste">${selling}<li class="leer" data-hide="p.nothing">Im Lager liegt nichts, was sich verkaufen ließe.</li></ul>
+      <div class="mass"><span>Hinfahrt</span><div class="balken"><i data-w="p.out.fill"></i></div><span data-t="p.out"></span></div>
+      <h3>Am Markt einkaufen</h3>
+      <ul class="liste">${buying}</ul>
+      <div class="mass"><span>Rückfahrt</span><div class="balken"><i data-w="p.back.fill"></i></div><span data-t="p.back"></span></div>
+      <p class="hinweis" data-t="p.estimate"></p>
+      <div class="fuss">
+        <label><input type="checkbox" data-check="daily" ${this.plan.daily ? 'checked' : ''} />jeden Morgen um sieben wiederholen</label>
+        <button class="knopf siegel" data-do="dispatch" data-off="p.busy" data-t="p.go"></button>
+      </div>
+      <div class="fuss" data-hide="p.nodaily"><p class="hinweis" style="flex:1" data-t="p.daily"></p>
+        <button class="knopf blass" data-do="daily-cancel">Dauerbefehl aufheben</button></div>
+      <p class="hinweis">Der Knecht fährt nur bei Tag: Aufbruch zwischen ${MARKET_OPEN} und 17 Uhr, sonst am nächsten Morgen.</p>`;
+  }
+
+  private marketplace(): string {
+    const rows = GOODS.map((good) => `<li>${icon(good.id)}
+        <div class="text"><b>${good.name}</b><small data-t="m.trend.${good.id}" data-class="m.tone.${good.id}"></small></div>
+        <span class="wert" data-t="m.stock.${good.id}"></span>
+        <span class="wert" data-t="m.sell.${good.id}"></span>
+        <span class="wert" data-t="m.buy.${good.id}"></span></li>`).join('');
+    return this.frame('Markt', 'Preise in Groschen je Stück', `<div class="blatt">
+      <p data-t="m.open"></p>
+      <ul class="liste">
+        <li class="kopfzeile"><div class="text">Ware</div><span class="wert">Vorrat</span><span class="wert">Erlös</span><span class="wert">Kauf</span></li>
+        ${rows}</ul>
+      <p class="hinweis">Viel Ware drückt den Preis, Mangel treibt ihn. Mit jedem Stück, das dein Knecht verkauft, sinkt der Erlös für das nächste. Über den Tag gleicht der Markt sich wieder aus.</p>
+      <p class="hinweis">Gehandelt wird über den Karren deiner Werkstatt.</p></div>`);
+  }
+}

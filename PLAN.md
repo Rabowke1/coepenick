@@ -7,12 +7,13 @@ mit eigenen Namen, Texten, Grafiken und eigener Oberfläche.
 
 ## 1. Stand
 
-Das technische Grundgerüst steht und ist im Browser geprüft (Bildschirmfotos
-aus der laufenden Szene, keine Konsolenfehler):
+Das technische Grundgerüst steht, der Tischler ist spielbar. Geprüft im
+Browser (Bildschirmfotos aus der laufenden Szene, Oberfläche bedient, keine
+Konsolenfehler) und mit automatischen Tests der Simulation:
 
 | Baustein | Stand |
 | --- | --- |
-| Asset-Pipeline: Blender ohne Oberfläche hinter eigenem MCP-Server | läuft, 15 Modelle gebaut |
+| Asset-Pipeline: Blender ohne Oberfläche hinter eigenem MCP-Server | läuft, 18 Modelle gebaut |
 | Fluss: Spiegelung, Lichtbrechung, Tiefenfärbung, Strömung, Ufergischt | läuft |
 | Tag-Nacht-Wechsel: Sonnen- und Mondbahn, Wolken, Dämmerung, Sterne | läuft |
 | Stadt: Stadtplan aus Straßenzügen, rund 90 Häuser in sechs Varianten | läuft |
@@ -20,12 +21,19 @@ aus der laufenden Szene, keine Konsolenfehler):
 | Grün: Gärten mit Zäunen und Beeten, Anger, Uferbäume, Felder, Wald | läuft |
 | Leben: Fensterlicht, Schornsteinrauch, Vogelschwärme | läuft |
 | Tischlerei als erste Berufswerkstatt | läuft |
-| Texturen, Figuren, Ton, Spiellogik | offen |
+| Echtzeit mit Pause und drei Geschwindigkeiten, Tageslauf steuert die Arbeit | läuft |
+| Stadtbewohner mit Tagesablauf, Händler an den Ständen | läuft |
+| Wirtschaft des Tischlers: Aufträge, Lager, Gesinde, Markt mit Preisbildung | läuft |
+| Karren, der auf Befehl Ware zum Markt fährt, verkauft und einkauft | läuft |
+| Oberfläche in Holz und Pergament, Spielstand im Browser | läuft |
+| Texturen, Ton, weitere Berufe, Konkurrenz | offen |
 
 ![Stadt am Vormittag](docs/stadt.jpg)
 ![Fluss am Abend](docs/fluss-abend.jpg)
 ![Uferzeile bei Nacht](docs/nacht.jpg)
 ![Tischlerei](docs/tischlerei.jpg)
+![Oberfläche mit Auftragsbuch](docs/oberflaeche.jpg)
+![Der Knecht bringt Ware zum Markt](docs/karrenfahrt.jpg)
 
 Was noch nicht gemessen ist: die Bildrate auf echter Hardware. Geprüft wurde
 mit einem Software-Renderer ohne Grafikkarte; auf der 4090 ist reichlich
@@ -36,11 +44,11 @@ Einschränkungen, die den Plan beeinflussen:
 - **Bild-KI läuft nur auf dem Rechner zu Hause** (4090, ComfyUI mit
   MCP-Server). Bis dahin tragen die Modelle flache Materialfarben. Was dort
   entstehen soll, steht in Abschnitt 3.3.
-- **Figuren mit Animation sind der schwierigste Teil.** Gebäude und Requisiten
-  lassen sich sehr gut per Skript bauen; Menschen mit Skelett und Bewegungen
-  gehen so nur in einfacher Form. Mit der 4090 kommt zusätzlich ein lokales
-  Bild-zu-3D-Modell in Frage. Das ist das größte Qualitätsrisiko und wird
-  deshalb früh als eigener Versuch angesetzt (Meilenstein 3).
+- **Figuren sind bewusst einfach.** Bürger, Bürgerin und Gesinde bestehen aus
+  wenigen Quadern; Gehen und Arbeiten bewegt der Shader (Beine und Arme
+  schwingen um Hüfte und Schulter). Das trägt aus der Stadtansicht, aus der
+  Nähe sieht man die Grenzen. Feinere Figuren mit Skelett – etwa über ein
+  lokales Bild-zu-3D-Modell auf der 4090 – bleiben ein eigener Versuch.
 - **Der fertige Blender-MCP aus der Community** (Add-on mit Socket) setzt ein
   geöffnetes Blender-Fenster voraus. Er eignet sich zum Zuschauen am eigenen
   Rechner, aber nicht für reproduzierbare Builds. Deshalb der eigene Server:
@@ -60,18 +68,32 @@ Kirche, Stadttor, Brücke, Burg im Hintergrund.
 
 ### Spielablauf
 
-- Echtzeit mit Pause und drei Geschwindigkeiten; ein Tag dauert etwa fünf
-  Minuten, am Tagesende folgt die Abrechnung.
-- Freie Stadtkamera (drehen, schieben, zoomen). Ein Klick auf ein Gebäude
-  öffnet dessen Fenster.
-- Du führst eine Familie mit Vermögen, Ruf und einer Werkstatt deines Berufs.
-  Ziel im ersten Umfang: Vermögen und Ansehen gegen drei Konkurrenzfamilien.
+- Echtzeit mit Pause und drei Geschwindigkeiten (einfach, dreifach,
+  zehnfach). Bei einfacher Geschwindigkeit dauert eine Spielstunde 30
+  Sekunden, ein Tag zwölf Minuten.
+- Der Tageslauf bestimmt das Leben: Gearbeitet wird von 6 bis 12 und von 13
+  bis 18 Uhr, der Markt hat von 6 bis 19 Uhr geöffnet, um 18 Uhr wird der Lohn
+  gezahlt, um 21 Uhr folgt die Tagesbilanz. Nachts schläft die Stadt.
+- Freie Stadtkamera (drehen, schieben, zoomen). Ein Klick auf Werkstatt oder
+  Markt – oder auf das Schild darüber – öffnet das Fenster.
+- Werkstatt: Das Auftragsbuch wird von oben nach unten abgearbeitet; jeder
+  nimmt den ersten Auftrag, für den Material und Lagerplatz da sind. Gesellen
+  beherrschen alles, Lehrlinge sind langsamer und bauen keine Truhen und
+  Schränke. Bis zu vier Leute finden Arbeitsplätze.
+- Handel läuft nur über den Karren: Der Knecht lädt auf, fährt zum Markt,
+  verkauft, kauft die Einkaufsliste und bringt sie heim. Ein Befehl in der
+  Nacht wird am Morgen ausgeführt; auf Wunsch wiederholt er sich täglich.
+- Später: eine Familie mit Vermögen und Ruf, Ziel im ersten Umfang Vermögen
+  und Ansehen gegen drei Konkurrenzfamilien.
 
 ### Markt
 
-Jede Ware hat einen Grundpreis und einen Lagerbestand am Markt. Der Preis
-steigt bei Knappheit und fällt bei Überangebot. Bürger verbrauchen Waren,
-Händler bringen Rohstoffe – so entsteht Nachfrage ohne Zutun des Spielers.
+Jede Ware hat einen Grundpreis und einen Bestand am Markt. Der Preis steigt
+bei Knappheit und fällt bei Überangebot; jedes verkaufte Stück drückt den
+Erlös für das nächste. Über den Tag wandert der Bestand zum üblichen Maß
+zurück (Bürger kaufen, Händler liefern), und jeden Morgen meldet der
+Marktbericht eine Ware, die knapp oder reichlich ist. Noch nicht umgesetzt:
+dass die sichtbaren Bürger selbst einkaufen.
 
 ### Die vier Berufe
 
@@ -91,8 +113,8 @@ Das verbindet alle vier Berufe zu einem gemeinsamen Kreislauf.
 
 ### 3.1 Spiel
 
-- **Three.js + Vite**, lokal gestartet mit `npm run dev`. Die Spiellogik wird
-  in TypeScript geschrieben.
+- **Three.js + Vite**, lokal gestartet mit `npm run dev`. Simulation und
+  Oberfläche sind in TypeScript geschrieben.
 - **Darstellung** (`src/world/`): eigener Wasser-Shader, Himmel mit
   Tageslauf, HDR mit Bloom und Tonemapping, Schatten, Instanzen für Häuser
   und Bewuchs.
@@ -100,11 +122,19 @@ Das verbindet alle vier Berufe zu einem gemeinsamen Kreislauf.
   Werkstätten entstehen aus einer Beschreibung. Die Simulation greift auf
   dieselbe Gebäudeliste zu.
 - **Simulation getrennt von der Darstellung:** `src/sim/` rechnet in festen
-  Zeitschritten mit festem Zufalls-Startwert und kennt kein Three.js. Dadurch
-  lässt sich die Wirtschaft automatisch testen (Vitest) und ausbalancieren.
-- `src/ui/` für Fenster als HTML über der Szene, `src/data/` für Waren,
-  Rezepte und Gebäude als Datendateien.
-- Spielstände im Browser-Speicher (IndexedDB), Export als Datei.
+  Schritten von zehn Spielsekunden mit festem Zufalls-Startwert und kennt kein
+  Three.js. Die Darstellung blendet zwischen zwei Schritten über. Dadurch
+  lässt sich die Wirtschaft automatisch testen (`npm test`, Vitest) und
+  ausbalancieren.
+- **Wegenetz** (`src/sim/nav.ts`): Knoten entlang der Gassen, Raster auf dem
+  Markt, Haustüren, Plätze an Ständen und Brunnen, Wege im Hof der Werkstatt;
+  kürzeste Wege per A*.
+- **Figuren** (`src/world/agents.js`): zwei Modelle als Instanzen, Kleidung je
+  Figur gefärbt, Geh- und Arbeitsbewegung im Shader.
+- **Oberfläche** (`src/ui/`): HTML über der Szene, Schriften lokal
+  eingebunden (IM Fell English, Pirata One), Bildzeichen als SVG.
+- Spielstand als JSON im Browser-Speicher (`localStorage`), gesichert zu
+  jeder vollen Spielstunde. Noch offen: Export als Datei.
 - Leistung: Gebäude je Material zu einem Netz verschmolzen, Wiederholungen
   als Instanzen.
 
@@ -140,15 +170,15 @@ Die Modelle bekommen dafür UV-Koordinaten im Baukasten (`assets/kit.py`).
 ### 3.4 Modelle
 
 Vorhanden: Fachwerkhaus, Bürgerhaus, Traufenhaus, Handwerkerhaus, Kate,
-Scheune, Rathaus, Tischlerei, Marktstand, Brunnen, Steg, Kahn, Laubbaum,
-Kiefer, Busch.
+Scheune, Rathaus, Tischlerei, Marktstand, Brunnen, Steg, Kahn, Karren,
+Laubbaum, Kiefer, Busch, Bürger, Bürgerin.
 
 Noch zu bauen:
 
 - Werkstätten: Steinmetzhütte, Weberei, Unterschlupf des Diebes
 - Stadt: Kirche, Burg, Stadttor mit Mauerstück, Brücke, Pranger
-- Markt: Karren, Fässer, Kisten, Stoffballen, Steinblöcke
-- Figuren: Bürgerin, Bürger, Handwerker, Wache, Dieb (Stehen, Gehen, Arbeiten)
+- Markt: Fässer, Kisten, Stoffballen, Steinblöcke
+- Figuren: Wache, Dieb, Kinder; eigene Kleidung je Beruf
 
 ## 4. Meilensteine
 
@@ -156,8 +186,8 @@ Noch zu bauen:
 | --- | --- | --- |
 | 0 | Asset-Pipeline über MCP | erledigt |
 | 1 | Stadtbild: Fluss, Tageslauf, Stadtplan, Rathaus, Grün, Tischlerei | erledigt |
-| 2 | Wirtschaftskern: Waren, Rezepte, Markt mit Preisbildung, Tischler spielbar, Fenster, Spielstand | als Nächstes |
-| 3 | Steinmetz und Weber mit eigenen Werkstätten, Angestellte, Rohstoffhandel, erste Figuren | offen |
+| 2 | Wirtschaftskern: Waren, Rezepte, Markt mit Preisbildung, Tischler spielbar mit Gesinde und Karren, Stadtbewohner, Oberfläche, Spielstand | erledigt |
+| 3 | Steinmetz und Weber mit eigenen Werkstätten, Wahl des Berufs, Ausbau von Werkstatt und Lager | als Nächstes |
 | 4 | Dieb, Stadtwache, Strafen, Wächter | offen |
 | 5 | Konkurrenzfamilien, Ruf, Ereignisse (Markttag, Feuer, Hochwasser) | offen |
 | 6 | Feinschliff: Texturen aus ComfyUI, restliche Modelle, Ton, Balance | offen, Texturen sobald der Rechner zu Hause erreichbar ist |
@@ -170,10 +200,14 @@ Getroffen:
   Texturen aus ComfyUI statt flacher Farben.
 - **Vorbild:** Mechaniken des Genres, aber eigene Namen, Texte, Grafik und
   Oberfläche.
+- **Zeit:** Echtzeit mit Pause und mehreren Geschwindigkeiten; der Tageslauf
+  bestimmt, wann gearbeitet und gehandelt wird.
+- **Handel:** Ware bewegt sich sichtbar – nur der Karren bringt sie zum Markt.
 
 Offen (Empfehlung zuerst; ohne Einspruch wird so gebaut):
 
-1. **Zeit:** Echtzeit mit Pause und drei Geschwindigkeiten – oder rundenweise
-   Tage mit Abrechnung dazwischen.
-2. **Umfang des Wirtschaftskerns:** zuerst nur der Tischler mit Einkauf,
-   Fertigung und Verkauf am Markt; Angestellte und Konkurrenz danach.
+1. **Balance:** Die Zahlen (Preise, Löhne, Arbeitszeiten je Stück) sind ein
+   erster Wurf, im Test trägt sich die Werkstatt knapp. Feinschliff nach den
+   ersten gespielten Tagen.
+2. **Nächster Beruf:** zuerst der Steinmetz (schwere Ware, wenige teure
+   Stücke), dann der Weber.
