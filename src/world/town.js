@@ -176,7 +176,7 @@ function createSmoke(chimneys) {
         p.z += cos(t * 1.1 + aSeed.z * 31.0) * 0.5 * age + t * 0.2 * (aSeed.z - 0.5);
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
         gl_Position = projectionMatrix * mv;
-        gl_PointSize = uScale * (0.8 + age * 3.0) / -mv.z;
+        gl_PointSize = uScale * (0.8 + age * 3.0) / max(-mv.z, 0.5);
         vAlpha = smoothstep(0.0, 0.1, age) * (1.0 - age) * 0.3 * uActivity;
       }
     `,

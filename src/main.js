@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { Game, TICKS_PER_DAY, TICKS_PER_HOUR } from './sim/game.ts';
@@ -62,6 +63,28 @@ const composer = new EffectComposer(
   new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: lowQuality ? 0 : 4 }),
 );
 composer.addPass(new RenderPass(scene, camera));
+// Wächter: Ein einzelner Bildpunkt ohne gültigen Wert (NaN, unendlich) würde vom
+// Bloom zu großen dunklen Rechtecken verschmiert. Solche Punkte werden schwarz.
+composer.addPass(new ShaderPass({
+  name: 'Zahlenwaechter',
+  uniforms: { tDiffuse: { value: null } },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    varying vec2 vUv;
+    void main() {
+      vec3 color = texture2D(tDiffuse, vUv).rgb;
+      if (any(isnan(color)) || any(isinf(color))) color = vec3(0.0);
+      gl_FragColor = vec4(clamp(color, 0.0, 60000.0), 1.0);
+    }
+  `,
+}));
 const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.22, 0.6, 1.3);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());

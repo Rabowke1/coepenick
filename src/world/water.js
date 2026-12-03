@@ -196,7 +196,7 @@ const fragmentShader = /* glsl */ `
     vec3 N = normalize(vec3(-slope.x, 1.0, -slope.y));
     vec3 Nsoft = normalize(vec3(-slope.x * 0.3, 1.0, -slope.y * 0.3));
     vec3 V = normalize(cameraPosition - vWorld);
-    float fresnel = 0.02 + 0.98 * pow(1.0 - max(dot(Nsoft, V), 0.0), 5.0);
+    float fresnel = 0.02 + 0.98 * pow(clamp(1.0 - dot(Nsoft, V), 0.0, 1.0), 5.0);
 
     // Blick durch das Wasser: gebrochen, mit der Tiefe gefärbt
     vec2 screenUv = gl_FragCoord.xy / uResolution;

@@ -101,9 +101,11 @@ const domeFragment = /* glsl */ `
     float aboveHorizon = smoothstep(-0.02, 0.12, dir.y);
 
     // Nachthimmel mit Sternen und Milchstraße
-    vec3 night = mix(vec3(0.02, 0.034, 0.075), vec3(0.004, 0.008, 0.024), pow(up, 0.45));
+    vec3 night = mix(vec3(0.02, 0.034, 0.075), vec3(0.004, 0.008, 0.024), pow(max(up, 1e-4), 0.45));
     vec3 starDir = uStarRotation * dir;
-    float band = exp(-pow(dot(starDir, normalize(vec3(0.35, 0.25, 0.9))), 2.0) * 18.0);
+    // kein pow(): mit negativer Basis ist es undefiniert und liefert auf vielen Grafikkarten NaN
+    float along = dot(starDir, normalize(vec3(0.35, 0.25, 0.9)));
+    float band = exp(-along * along * 18.0);
     float cloudy = noise2(starDir.xy * 6.0 + starDir.z * 3.0) * 0.6 + noise2(starDir.zx * 14.0) * 0.4;
     night += vec3(0.022, 0.026, 0.045) * band * cloudy * aboveHorizon;
     vec3 stars = starLayer(starDir, 0.07 + band * 0.07, 190.0) + starLayer(starDir, 0.05, 90.0) * 1.6;
@@ -123,7 +125,7 @@ const domeFragment = /* glsl */ `
 
     // Dämmerung: Glut über dem Horizont in Richtung der Sonne
     vec2 sunAzimuth = normalize(uSunDir.xz + 1e-5);
-    float toward = 0.5 + 0.5 * dot(normalize(dir.xz + 1e-5), sunAzimuth);
+    float toward = clamp(0.5 + 0.5 * dot(normalize(dir.xz + 1e-5), sunAzimuth), 0.0, 1.0);
     vec3 dusk = vec3(1.0, 0.42, 0.14) * exp(-up * 7.0) * pow(toward, 3.0) * 0.55
               + vec3(0.55, 0.3, 0.4) * exp(-up * 3.0) * pow(toward, 1.5) * 0.12
               + vec3(0.05, 0.085, 0.2) * (1.0 - up * 0.55);
