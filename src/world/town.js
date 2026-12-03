@@ -1,120 +1,412 @@
-// Bebauung und Bewuchs: Häuser um den Markt, Bäume in der Umgebung.
+// Stadt aus dem Stadtplan (layout.js): Häuser, Rathaus, Markt, Straßen, Gärten,
+// Bewuchs – dazu Leben: Fensterlicht, Schornsteinrauch, Vögel, schaukelnde Kähne.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { mulberry32 } from './noise.js';
-import { heightAt, riverDistance, wilderness, TOWN_HEIGHT } from './terrain.js';
+import { createLayout, MARKET, RATHAUS, WELL } from './layout.js';
+import { heightAt, TOWN_HEIGHT, WATER_LEVEL } from './terrain.js';
 
-// [x, z, Drehung, Breitenfaktor, Putzfarbe] – Vorderseite zeigt bei Drehung 0 nach +z
-const PLOTS = [
-  [-13.5, -17, 0, 1.0, 0xe9dfc6], [-4.5, -17, 0, 0.9, 0xe3d2a8], [4.5, -17, 0, 1.1, 0xe9dfc6], [13.5, -17, 0, 0.95, 0xd9c7a0],
-  [-13.5, 17, Math.PI, 1.05, 0xe3d2a8], [-4.5, 17, Math.PI, 0.95, 0xe9dfc6], [4.5, 17, Math.PI, 1.0, 0xd9c7a0], [13.5, 17, Math.PI, 0.9, 0xe9dfc6],
-  [-24, -5, Math.PI / 2, 1.0, 0xd9c7a0], [-24, 5, Math.PI / 2, 1.1, 0xe9dfc6],
-  [24, -5, -Math.PI / 2, 0.95, 0xe3d2a8], [24, 5, -Math.PI / 2, 1.0, 0xe9dfc6],
-  // Uferzeile, mit Blick auf den Fluss
-  [-22, -31, Math.PI, 1.0, 0xe3d2a8], [-12.5, -31, Math.PI, 0.9, 0xe9dfc6], [-3, -31, Math.PI, 1.05, 0xd9c7a0],
-  [7, -31, Math.PI, 0.95, 0xe9dfc6], [16.5, -31, Math.PI, 1.0, 0xe3d2a8],
+const MODELS = [
+  'buildings/fachwerkhaus', 'buildings/buergerhaus', 'buildings/traufenhaus', 'buildings/kate',
+  'buildings/handwerkerhaus', 'buildings/scheune', 'buildings/rathaus', 'buildings/tischlerei',
+  'props/marktstand', 'props/brunnen', 'props/kahn', 'props/steg',
+  'nature/laubbaum', 'nature/kiefer', 'nature/busch',
 ];
-const LANTERNS = [0, 3, 5, 9, 11, 13, 16]; // Häuser, vor deren Tür nachts Licht auf die Gasse fällt
-const WINDOW_GLOW = new THREE.Color(1.0, 0.56, 0.22);
+const WINDOW_GLOW = new THREE.Color(1.0, 0.56, 0.22).multiplyScalar(3.2);
+const SMOKE_PER_CHIMNEY = 12;
 
-function scatterTrees(scene, gltf, transforms) {
+/** Fenstermaterial, dessen Leuchten je Instanz über das Attribut aGlow gesteuert wird. */
+function glowMaterial(base) {
+  const material = base.clone();
+  material.emissive.copy(WINDOW_GLOW);
+  material.emissiveIntensity = 1;
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aGlow;\nvarying float vGlow;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = aGlow;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vGlow;')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= vGlow;');
+  };
+  material.customProgramCacheKey = () => 'fensterglut';
+  return material;
+}
+
+/**
+ * Stellt ein Modell vielfach auf, ein Zeichenaufruf je Material.
+ * items: { position, rotation, scale (Zahl oder [x, y, z]), color }
+ * tint:  Name des Materials, das je Instanz mit item.color gefärbt wird
+ * glow:  true liefert ein Attribut zurück, das die Fenster je Instanz leuchten lässt
+ */
+function instantiate(scene, gltf, items, { tint = null, glow = false } = {}) {
+  if (items.length === 0) return null;
   const dummy = new THREE.Object3D();
+  const color = new THREE.Color();
+  const glowAttribute = glow ? new THREE.InstancedBufferAttribute(new Float32Array(items.length), 1) : null;
   gltf.scene.updateMatrixWorld(true);
   gltf.scene.traverse((node) => {
     if (!node.isMesh) return;
-    const instanced = new THREE.InstancedMesh(node.geometry, node.material, transforms.length);
-    transforms.forEach(([x, y, z, rotation, scale], i) => {
-      dummy.position.set(x, y, z);
-      dummy.rotation.set(0, rotation, 0);
-      dummy.scale.setScalar(scale);
+    let { material, geometry } = node;
+    const tinted = tint !== null && material.name === tint;
+    if (tinted) {
+      material = material.clone();
+      material.color.set(0xffffff);
+    }
+    if (glow && material.name === 'fenster') {
+      material = glowMaterial(material);
+      geometry = geometry.clone();
+      geometry.setAttribute('aGlow', glowAttribute);
+    }
+    const mesh = new THREE.InstancedMesh(geometry, material, items.length);
+    items.forEach((item, i) => {
+      dummy.position.set(...item.position);
+      dummy.rotation.set(0, item.rotation ?? 0, 0);
+      if (Array.isArray(item.scale)) dummy.scale.set(...item.scale);
+      else dummy.scale.setScalar(item.scale ?? 1);
       dummy.updateMatrix();
-      instanced.setMatrixAt(i, dummy.matrix.multiply(node.matrixWorld));
+      mesh.setMatrixAt(i, dummy.matrix.multiply(node.matrixWorld));
+      if (tinted) mesh.setColorAt(i, color.set(item.color));
     });
-    instanced.castShadow = instanced.receiveShadow = true;
-    instanced.computeBoundingSphere();
-    scene.add(instanced);
+    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.computeBoundingSphere();
+    scene.add(mesh);
   });
+  return glowAttribute;
+}
+
+/** Unverformte Quader als Instanzen: [x, y, z, rotation, sx, sy, sz, Farbe]. */
+function boxes(scene, list, material) {
+  if (list.length === 0) return;
+  const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), material, list.length);
+  const dummy = new THREE.Object3D();
+  const color = new THREE.Color();
+  list.forEach(([x, y, z, rotation, sx, sy, sz, hex], i) => {
+    dummy.position.set(x, y, z);
+    dummy.rotation.set(0, rotation, 0);
+    dummy.scale.set(sx, sy, sz);
+    dummy.updateMatrix();
+    mesh.setMatrixAt(i, dummy.matrix);
+    if (hex !== undefined) mesh.setColorAt(i, color.set(hex));
+  });
+  mesh.castShadow = mesh.receiveShadow = true;
+  mesh.computeBoundingSphere();
+  scene.add(mesh);
+}
+
+function createStreets(scene, streets) {
+  const positions = [];
+  const colors = [];
+  const index = [];
+  const dirt = new THREE.Color(0x8c7757);
+  const color = new THREE.Color();
+  streets.forEach((street, s) => {
+    const base = positions.length / 3;
+    const { path, width } = street;
+    path.forEach(([x, z], i) => {
+      const [ax, az] = path[Math.max(0, i - 1)];
+      const [bx, bz] = path[Math.min(path.length - 1, i + 1)];
+      const len = Math.hypot(bx - ax, bz - az) || 1;
+      const nx = -(bz - az) / len;
+      const nz = (bx - ax) / len;
+      for (const side of [-1, 1]) {
+        const px = x + nx * side * (width / 2);
+        const pz = z + nz * side * (width / 2);
+        positions.push(px, heightAt(px, pz) + 0.05 + s * 0.004, pz);
+        const shade = 0.88 + 0.24 * Math.abs(Math.sin(px * 0.9 + pz * 1.3) * Math.cos(px * 0.37 - pz * 0.53));
+        color.copy(dirt).multiplyScalar(shade);
+        colors.push(color.r, color.g, color.b);
+      }
+      if (i > 0) {
+        const a = base + (i - 1) * 2;
+        index.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+      }
+    });
+  });
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geometry.setIndex(index);
+  geometry.computeVertexNormals();
+  const mesh = new THREE.Mesh(
+    geometry,
+    new THREE.MeshStandardMaterial({
+      vertexColors: true, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+    }),
+  );
+  mesh.receiveShadow = true;
+  scene.add(mesh);
+}
+
+function createSmoke(chimneys) {
+  const count = chimneys.length * SMOKE_PER_CHIMNEY;
+  const position = new Float32Array(count * 3);
+  const seed = new Float32Array(count * 3);
+  let p = 0;
+  for (const [x, y, z] of chimneys) {
+    for (let i = 0; i < SMOKE_PER_CHIMNEY; i++) {
+      position.set([x, y, z], p);
+      seed.set([(i + Math.random()) / SMOKE_PER_CHIMNEY, Math.random(), Math.random()], p);
+      p += 3;
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(position, 3));
+  geometry.setAttribute('aSeed', new THREE.BufferAttribute(seed, 3));
+  const material = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    uniforms: {
+      uTime: { value: 0 },
+      uScale: { value: 600 },
+      uActivity: { value: 1 },
+      uLight: { value: new THREE.Color(1, 1, 1) },
+    },
+    vertexShader: /* glsl */ `
+      attribute vec3 aSeed;
+      uniform float uTime;
+      uniform float uScale;
+      uniform float uActivity;
+      varying float vAlpha;
+      void main() {
+        float life = 8.0 + aSeed.y * 4.0;
+        float age = fract(uTime / life + aSeed.x);
+        float t = age * life;
+        vec3 p = position;
+        p.y += t * (0.8 + aSeed.y * 0.4);
+        p.x += t * t * 0.07 + sin(t * 1.3 + aSeed.z * 20.0) * 0.5 * age;
+        p.z += cos(t * 1.1 + aSeed.z * 31.0) * 0.5 * age + t * 0.2 * (aSeed.z - 0.5);
+        vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        gl_Position = projectionMatrix * mv;
+        gl_PointSize = uScale * (0.8 + age * 3.0) / -mv.z;
+        vAlpha = smoothstep(0.0, 0.1, age) * (1.0 - age) * 0.3 * uActivity;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uLight;
+      varying float vAlpha;
+      void main() {
+        vec2 c = gl_PointCoord - 0.5;
+        float alpha = smoothstep(1.0, 0.15, dot(c, c) * 4.0) * vAlpha;
+        if (alpha < 0.01) discard;
+        gl_FragColor = vec4(uLight * 0.3, alpha);
+      }
+    `,
+  });
+  const points = new THREE.Points(geometry, material);
+  points.frustumCulled = false;
+  points.renderOrder = 5;
+  return points;
+}
+
+/** Vogelschwärme, die über Stadt und Fluss kreisen. Bewegung komplett im Shader. */
+function createBirds(flocks) {
+  const position = [];
+  const wing = [];
+  const bird = [];
+  const center = [];
+  for (const { x, z, radius, height, count } of flocks) {
+    for (let i = 0; i < count; i++) {
+      const data = [Math.random() * 6.28, radius * (0.6 + Math.random() * 0.8), height + Math.random() * 14, (0.12 + Math.random() * 0.08) * (i % 2 ? 1 : -1)];
+      const offset = [x + (Math.random() - 0.5) * 30, z + (Math.random() - 0.5) * 30];
+      // zwei Dreiecke: Rumpfmitte vorn und hinten, dazu je eine Flügelspitze
+      for (const [vx, vz, tip] of [[0, 0.3, 0], [0, -0.3, 0], [0.85, -0.1, 1], [0, 0.3, 0], [-0.85, -0.1, 1], [0, -0.3, 0]]) {
+        position.push(vx, 0, vz);
+        wing.push(tip);
+        bird.push(...data);
+        center.push(...offset);
+      }
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+  geometry.setAttribute('aWing', new THREE.Float32BufferAttribute(wing, 1));
+  geometry.setAttribute('aBird', new THREE.Float32BufferAttribute(bird, 4));
+  geometry.setAttribute('aCenter', new THREE.Float32BufferAttribute(center, 2));
+  const material = new THREE.ShaderMaterial({
+    side: THREE.DoubleSide,
+    uniforms: { uTime: { value: 0 }, uLight: { value: new THREE.Color(1, 1, 1) } },
+    vertexShader: /* glsl */ `
+      attribute float aWing;
+      attribute vec4 aBird;
+      attribute vec2 aCenter;
+      uniform float uTime;
+      void main() {
+        float a = uTime * aBird.w + aBird.x;
+        vec2 heading = vec2(-sin(a), cos(a)) * sign(aBird.w);
+        vec3 origin = vec3(aCenter.x + cos(a) * aBird.y, aBird.z + sin(a * 0.7 + aBird.x) * 2.5, aCenter.y + sin(a) * aBird.y);
+        vec3 local = position;
+        local.y += aWing * sin(uTime * 9.0 + aBird.x * 7.0) * 0.5;
+        vec3 world = origin + vec3(heading.y, 0.0, -heading.x) * local.x + vec3(0.0, local.y, 0.0)
+                   + vec3(heading.x, 0.0, heading.y) * local.z;
+        gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uLight;
+      void main() { gl_FragColor = vec4(uLight * 0.04, 1.0); }
+    `,
+  });
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.frustumCulled = false;
+  return mesh;
 }
 
 export async function createTown(scene) {
   const loader = new GLTFLoader();
-  const [house, oak, pine] = await Promise.all(
-    ['buildings/fachwerkhaus', 'nature/laubbaum', 'nature/kiefer'].map((name) => loader.loadAsync(`/models/${name}.glb`)),
-  );
-  const rng = mulberry32(1232);
+  const loaded = await Promise.all(MODELS.map((name) => loader.loadAsync(`/models/${name}.glb`)));
+  const models = Object.fromEntries(MODELS.map((name, i) => [name.split('/')[1], loaded[i]]));
+  const layout = createLayout();
+  const ground = TOWN_HEIGHT - 0.05;
 
-  // Marktpflaster
+  // Markt, Straßen
   const market = new THREE.Mesh(
-    new THREE.BoxGeometry(38, 0.3, 24),
+    new THREE.BoxGeometry(MARKET.w + 1, 0.3, MARKET.d + 1),
     new THREE.MeshStandardMaterial({ color: 0x8f887a, roughness: 0.9 }),
   );
-  market.position.set(0, TOWN_HEIGHT - 0.1, 0);
+  market.position.set(MARKET.x, TOWN_HEIGHT - 0.08, MARKET.z);
   market.receiveShadow = true;
   scene.add(market);
+  createStreets(scene, layout.streets);
 
+  // Häuser je Variante als Instanzen; Fensterlicht je Haus
   const homes = [];
-  PLOTS.forEach(([x, z, rotation, widen, plaster], index) => {
-    const model = house.scene.clone();
-    let windows = null;
-    model.traverse((node) => {
-      if (!node.isMesh) return;
-      node.castShadow = node.receiveShadow = true;
-      if (node.material.name === 'putz') {
-        node.material = node.material.clone();
-        node.material.color.setHex(plaster);
-      } else if (node.material.name === 'fenster') {
-        windows = node.material = node.material.clone();
-        windows.emissive.copy(WINDOW_GLOW);
-        windows.emissiveIntensity = 0;
-      }
-    });
-    model.position.set(x, heightAt(x, z) - 0.05, z);
-    model.rotation.y = rotation;
-    model.scale.set(widen, 1, 1);
-    scene.add(model);
+  for (const variant of new Set(layout.houses.map((h) => h.variant))) {
+    const group = layout.houses.filter((h) => h.variant === variant);
+    const glow = instantiate(
+      scene,
+      models[variant],
+      group.map((h) => ({ position: [h.x, ground, h.z], rotation: h.rotation, scale: h.scale, color: h.color })),
+      { tint: 'putz', glow: true },
+    );
+    group.forEach((h, i) => homes.push({ glow, index: i, level: 0, lightsOn: h.lightsOn, bedtime: h.bedtime }));
+  }
+  const rathausGlow = instantiate(
+    scene, models.rathaus, [{ position: [RATHAUS.x, ground, RATHAUS.z], rotation: RATHAUS.rotation }], { glow: true },
+  );
+  homes.push({ glow: rathausGlow, index: 0, level: 0, lightsOn: 0.1, bedtime: 23.5 });
+  for (const workshop of layout.workshops) {
+    const glow = instantiate(
+      scene, models[workshop.kind],
+      [{ position: [workshop.x, ground, workshop.z], rotation: workshop.rotation, color: workshop.color }],
+      { tint: 'putz', glow: true },
+    );
+    homes.push({ glow, index: 0, level: 0, lightsOn: workshop.lightsOn, bedtime: workshop.bedtime });
+  }
 
-    let lantern = null;
-    if (LANTERNS.includes(index)) {
-      lantern = new THREE.PointLight(0xffa24a, 0, 22, 1.8);
-      lantern.position.set(x + Math.sin(rotation) * 5.6, TOWN_HEIGHT + 2.4, z + Math.cos(rotation) * 5.6);
-      scene.add(lantern);
+  // Markt: Brunnen und Stände
+  instantiate(scene, models.brunnen, [{ position: [WELL.x, TOWN_HEIGHT + 0.07, WELL.z], rotation: 0.4 }]);
+  instantiate(
+    scene, models.marktstand,
+    layout.stalls.map((s) => ({ position: [s.x, TOWN_HEIGHT + 0.07, s.z], rotation: s.rotation, color: s.color })),
+    { tint: 'tuch' },
+  );
+
+  // Gärten: Zäune und Beete
+  const fence = [];
+  const soil = [];
+  const crops = [];
+  const CROP_COLORS = [0x5f8a3a, 0x86a04a, 0x7f9f9a];
+  for (const g of layout.gardens) {
+    const cos = Math.cos(g.rotation);
+    const sin = Math.sin(g.rotation);
+    const place = (lx, lz) => [g.x + lx * cos + lz * sin, g.z - lx * sin + lz * cos];
+    // Drei Seiten: links, rechts, hinten (im Modell liegt "hinten" bei -z)
+    const sides = [
+      [[-g.w / 2, g.d / 2], [-g.w / 2, -g.d / 2]],
+      [[g.w / 2, g.d / 2], [g.w / 2, -g.d / 2]],
+      [[-g.w / 2, -g.d / 2], [g.w / 2, -g.d / 2]],
+    ];
+    for (const [[ax, az], [bx, bz]] of sides) {
+      const length = Math.hypot(bx - ax, bz - az);
+      const posts = Math.max(2, Math.round(length / 2.2));
+      for (let i = 0; i <= posts; i++) {
+        const [x, z] = place(ax + ((bx - ax) * i) / posts, az + ((bz - az) * i) / posts);
+        fence.push([x, TOWN_HEIGHT + 0.55, z, g.rotation, 0.12, 1.1, 0.12]);
+      }
+      const [mx, mz] = place((ax + bx) / 2, (az + bz) / 2);
+      const along = ax === bx ? g.rotation + Math.PI / 2 : g.rotation;
+      for (const h of [0.45, 0.9]) fence.push([mx, TOWN_HEIGHT + h, mz, along, length, 0.07, 0.05]);
     }
-    // Jedes Haus zündet und löscht sein Licht zu einer etwas anderen Zeit.
-    homes.push({ windows, lantern, lightsOn: 0.2 + rng() * 0.6, bedtime: 21.5 + rng() * 4, glow: 0 });
+  }
+  for (const bed of layout.beds) {
+    soil.push([bed.x, TOWN_HEIGHT + 0.06, bed.z, bed.rotation, bed.w, 0.16, bed.d, 0x4a3a28]);
+    crops.push([bed.x, TOWN_HEIGHT + 0.22, bed.z, bed.rotation, bed.w * 0.6, 0.26, bed.d * 0.92, CROP_COLORS[bed.crop]]);
+  }
+  boxes(scene, fence, new THREE.MeshStandardMaterial({ color: 0x5a4632, roughness: 1 }));
+  boxes(scene, [...soil, ...crops], new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1 }));
+
+  // Bewuchs
+  const plants = (list) => list.map(([x, y, z, rotation, scale]) => ({ position: [x, y, z], rotation, scale }));
+  instantiate(scene, models.laubbaum, plants([...layout.trees.oaks, ...layout.trees.fruitTrees]));
+  instantiate(scene, models.kiefer, plants(layout.trees.pines));
+  instantiate(scene, models.busch, plants(layout.trees.bushes));
+
+  // Steg und Kähne
+  instantiate(scene, models.steg, [{ position: [layout.jetty.x, WATER_LEVEL, layout.jetty.z] }]);
+  const boats = layout.boats.map((boat, i) => {
+    const model = models.kahn.scene.clone();
+    model.traverse((node) => { if (node.isMesh) node.castShadow = node.receiveShadow = true; });
+    model.position.set(boat.x, WATER_LEVEL, boat.z);
+    model.rotation.y = boat.rotation;
+    scene.add(model);
+    return { model, heading: boat.rotation, phase: i * 2.1 };
   });
 
-  // Bäume: dicht am anderen Ufer und in der Wildnis, licht am Stadtrand
-  const oaks = [];
-  const pines = [];
-  for (let i = 0; i < 3400; i++) {
-    const x = (rng() * 2 - 1) * 400;
-    const z = -340 + rng() * 600;
-    const roll = rng();
-    const kind = rng();
-    const rotation = rng() * Math.PI * 2;
-    const scale = 0.75 + rng() * 0.6;
-    if (Math.abs(x) < 36 && z > -41 && z < 31) continue;
-    const river = riverDistance(x, z);
-    if (river < 27) continue;
-    const beyondRiver = z < -85;
-    const density = beyondRiver ? 0.8 : 0.06 + 0.8 * wilderness(x, z) + (river < 40 ? 0.25 : 0);
-    if (roll > density) continue;
-    const y = heightAt(x, z);
-    if (y < 0.8) continue;
-    (kind < (beyondRiver ? 0.7 : 0.45) ? pines : oaks).push([x, y - 0.1, z, rotation, scale]);
-  }
-  scatterTrees(scene, oak, oaks);
-  scatterTrees(scene, pine, pines);
+  // Licht an Markt und Gassen
+  const lanterns = layout.lanterns.map(({ x, z }) => {
+    const light = new THREE.PointLight(0xffa24a, 0, 24, 1.8);
+    light.position.set(x, TOWN_HEIGHT + 2.6, z);
+    scene.add(light);
+    return light;
+  });
+
+  const smoke = createSmoke([...layout.houses, ...layout.workshops].map((b) => b.chimney).filter(Boolean));
+  scene.add(smoke);
+  const birds = createBirds([
+    { x: 0, z: 10, radius: 45, height: 30, count: 9 },
+    { x: 30, z: -62, radius: 30, height: 14, count: 6 },
+    { x: -90, z: 60, radius: 55, height: 38, count: 7 },
+  ]);
+  scene.add(birds);
+
+  const bell = (h, center, width) => Math.exp(-(((h - center) / width) ** 2));
+  let lanternLevel = 0;
 
   return {
-    /** @param night 0..1, @param hours Uhrzeit, @param dt Sekunden */
-    update(night, hours, dt) {
+    layout,
+    /** Für die Größe der Rauchpartikel: Höhe des Zeichenpuffers und Blickwinkel der Kamera. */
+    setViewport(height, fovDegrees) {
+      smoke.material.uniforms.uScale.value = height / (2 * Math.tan(THREE.MathUtils.degToRad(fovDegrees) / 2));
+    },
+    /** @param env Tag-Nacht-Zustand, @param dt Sekunden */
+    update(env, dt) {
+      const { night, hours, elapsed, light } = env;
       const lateHours = hours < 12 ? hours + 24 : hours;
+      const changed = new Set();
       for (const home of homes) {
         const awake = night > home.lightsOn && lateHours < home.bedtime;
-        home.glow += ((awake ? 1 : 0) - home.glow) * Math.min(1, dt * 1.5);
-        if (home.windows) home.windows.emissiveIntensity = home.glow * 3.2;
-        if (home.lantern) home.lantern.intensity = home.glow * 28;
+        const next = home.level + ((awake ? 1 : 0) - home.level) * Math.min(1, dt * 1.5);
+        if (Math.abs(next - home.level) < 1e-4) continue;
+        home.level = next;
+        home.glow.array[home.index] = next;
+        changed.add(home.glow);
+      }
+      for (const attribute of changed) attribute.needsUpdate = true;
+
+      lanternLevel += ((night > 0.35 ? 1 : 0) - lanternLevel) * Math.min(1, dt);
+      for (const lantern of lanterns) lantern.intensity = lanternLevel * 26;
+
+      smoke.material.uniforms.uTime.value = elapsed;
+      smoke.material.uniforms.uLight.value.copy(light);
+      // morgens, mittags und abends wird gekocht
+      smoke.material.uniforms.uActivity.value = 0.25 + 0.75 * Math.max(bell(hours, 7, 1.5), bell(hours, 12, 1.2), bell(hours, 18.5, 2.2));
+
+      birds.visible = night < 0.5;
+      birds.material.uniforms.uTime.value = elapsed;
+      birds.material.uniforms.uLight.value.copy(light);
+
+      for (const boat of boats) {
+        boat.model.position.y = WATER_LEVEL + Math.sin(elapsed * 0.9 + boat.phase) * 0.035;
+        boat.model.rotation.set(Math.sin(elapsed * 0.7 + boat.phase) * 0.02, boat.heading, Math.sin(elapsed * 1.1 + boat.phase) * 0.035);
       }
     },
   };

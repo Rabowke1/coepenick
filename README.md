@@ -4,7 +4,8 @@ Wirtschaftssimulation im mittelalterlichen Coepenick für den Browser, gebaut mi
 Three.js. Alle Assets entstehen lokal per Skript in Blender, gesteuert über
 einen MCP-Server. Plan und Stand: [PLAN.md](PLAN.md).
 
-![Technik-Demo](docs/technik-demo.jpg)
+![Stadt am Vormittag](docs/stadt.jpg)
+![Fluss am Abend](docs/fluss-abend.jpg)
 
 ## Voraussetzungen
 
@@ -24,6 +25,17 @@ npm run dev
 
 Danach <http://localhost:5173> öffnen. Die fertigen Modelle liegen im
 Repository; Blender wird nur zum Ändern von Assets gebraucht.
+
+Unten im Bild lässt sich die Uhrzeit verstellen und der Tageslauf anhalten
+oder raffen. Über die Adresszeile:
+
+| Parameter | Wirkung |
+| --- | --- |
+| `?zeit=19` | Uhrzeit beim Start |
+| `?tempo=0` | Spielstunden je Sekunde (0 hält die Zeit an) |
+| `?blick=markt` | Kamera: `markt`, `tischlerei`, `fluss`, `nordufer` |
+| `?auge=x,y,z&ziel=x,y,z` | freie Kameraposition |
+| `?q=niedrig` | kleinere Schattenkarte, keine Kantenglättung |
 
 ## Assets bauen
 
@@ -55,8 +67,10 @@ mit vertrauenswürdigen Clients betreiben.
 ## Aufbau
 
 ```
-assets/              Asset-Skripte (Blender-Python) und Baukasten kit.py
+assets/              Asset-Skripte (Blender-Python), Baukasten kit.py,
+                     _fachwerk.py als gemeinsame Grundlage der Häuser
 public/models/       erzeugte glTF-Modelle
-src/                 Spiel (Three.js)
+src/main.js          Start, Hauptschleife, Nachbearbeitung
+src/world/           Gelände, Fluss, Himmel, Stadtplan, Stadt
 tools/blender_mcp/   MCP-Server und End-to-End-Test
 ```

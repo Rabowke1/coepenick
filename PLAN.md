@@ -5,32 +5,42 @@ Browser. Sie orientiert sich an den Mechaniken des Genres (Handwerksbetrieb,
 Markt, Konkurrenz, Aufstieg einer Familie), ist aber ein eigenständiges Spiel
 mit eigenen Namen, Texten, Grafiken und eigener Oberfläche.
 
-## 1. Machbarkeit – Ergebnis der Prüfung
+## 1. Stand
 
-**Ja, umsetzbar.** Die gesamte Kette wurde in diesem Repository praktisch
-getestet, nicht nur theoretisch bewertet:
+Das technische Grundgerüst steht und ist im Browser geprüft (Bildschirmfotos
+aus der laufenden Szene, keine Konsolenfehler):
 
-| Schritt | Ergebnis |
+| Baustein | Stand |
 | --- | --- |
-| Blender ohne Oberfläche installieren (`bpy` 5.3 als Python-Modul) | läuft |
-| Eigener MCP-Server steuert Blender (`tools/blender_mcp/server.py`) | läuft, 7 Werkzeuge |
-| Asset per Skript modellieren (`assets/buildings/fachwerkhaus.py`) | 1 268 Dreiecke, 6 Materialien |
-| Export als glTF-Binärdatei (`public/models/…glb`) | 94 kB |
-| Vorschaubild über MCP rendern (Cycles, CPU) | ca. 4 s für 640 × 480 |
-| Laden in Three.js, Schatten, Kamera (`src/main.js`) | läuft ohne Konsolenfehler |
+| Asset-Pipeline: Blender ohne Oberfläche hinter eigenem MCP-Server | läuft, 15 Modelle gebaut |
+| Fluss: Spiegelung, Lichtbrechung, Tiefenfärbung, Strömung, Ufergischt | läuft |
+| Tag-Nacht-Wechsel: Sonnen- und Mondbahn, Wolken, Dämmerung, Sterne | läuft |
+| Stadt: Stadtplan aus Straßenzügen, rund 90 Häuser in sechs Varianten | läuft |
+| Rathaus, Markt mit Brunnen und Ständen, Steg mit Kähnen | läuft |
+| Grün: Gärten mit Zäunen und Beeten, Anger, Uferbäume, Felder, Wald | läuft |
+| Leben: Fensterlicht, Schornsteinrauch, Vogelschwärme | läuft |
+| Tischlerei als erste Berufswerkstatt | läuft |
+| Texturen, Figuren, Ton, Spiellogik | offen |
 
-![Technik-Demo](docs/technik-demo.jpg)
+![Stadt am Vormittag](docs/stadt.jpg)
+![Fluss am Abend](docs/fluss-abend.jpg)
+![Uferzeile bei Nacht](docs/nacht.jpg)
+![Tischlerei](docs/tischlerei.jpg)
+
+Was noch nicht gemessen ist: die Bildrate auf echter Hardware. Geprüft wurde
+mit einem Software-Renderer ohne Grafikkarte; auf der 4090 ist reichlich
+Reserve zu erwarten, auf schwächeren Rechnern hilft `?q=niedrig`.
 
 Einschränkungen, die den Plan beeinflussen:
 
-- **Bild-KI braucht eine Grafikkarte.** In der Cloud-Sitzung gibt es keine GPU
-  und keinen Zugriff auf Modell-Downloads. Texturen, Symbole und Porträts aus
-  einem Bildgenerator müssen daher auf deinem Rechner entstehen (siehe 3.2).
-  Bis dahin: flache Materialfarben und prozedurale Texturen aus Blender.
+- **Bild-KI läuft nur auf dem Rechner zu Hause** (4090, ComfyUI mit
+  MCP-Server). Bis dahin tragen die Modelle flache Materialfarben. Was dort
+  entstehen soll, steht in Abschnitt 3.3.
 - **Figuren mit Animation sind der schwierigste Teil.** Gebäude und Requisiten
   lassen sich sehr gut per Skript bauen; Menschen mit Skelett und Bewegungen
-  gehen nur in bewusst einfacher Low-Poly-Form. Das ist das größte
-  Qualitätsrisiko und kommt deshalb früh als eigener Versuch (Meilenstein 3).
+  gehen so nur in einfacher Form. Mit der 4090 kommt zusätzlich ein lokales
+  Bild-zu-3D-Modell in Frage. Das ist das größte Qualitätsrisiko und wird
+  deshalb früh als eigener Versuch angesetzt (Meilenstein 3).
 - **Der fertige Blender-MCP aus der Community** (Add-on mit Socket) setzt ein
   geöffnetes Blender-Fenster voraus. Er eignet sich zum Zuschauen am eigenen
   Rechner, aber nicht für reproduzierbare Builds. Deshalb der eigene Server:
@@ -44,9 +54,9 @@ Coepenick um 1400: die Altstadtinsel am Zusammenfluss von Dahme und Spree,
 daneben die Schlossinsel mit der Burg und der Kietz als Fischersiedlung.
 Historische Details (Jahreszahlen, Namen) werden vor der Verwendung geprüft.
 
-Die Startkarte ist klein: Marktplatz mit Rathaus und Kirche, etwa 20 Wohn- und
-Werkstatthäuser, ein Stadttor, eine Brücke, das Ufer mit Kähnen, im Hintergrund
-die Burg.
+Die Startkarte: Markt mit Rathaus, Brunnen und Ständen, rund 90 Häuser an
+acht Gassen, Gärten, Anger, Steg mit Kähnen, Felder und Wald. Noch geplant:
+Kirche, Stadttor, Brücke, Burg im Hintergrund.
 
 ### Spielablauf
 
@@ -81,13 +91,19 @@ Das verbindet alle vier Berufe zu einem gemeinsamen Kreislauf.
 
 ### 3.1 Spiel
 
-- **Three.js + Vite**, lokal gestartet mit `npm run dev`. Ab Meilenstein 1
-  TypeScript.
+- **Three.js + Vite**, lokal gestartet mit `npm run dev`. Die Spiellogik wird
+  in TypeScript geschrieben.
+- **Darstellung** (`src/world/`): eigener Wasser-Shader, Himmel mit
+  Tageslauf, HDR mit Bloom und Tonemapping, Schatten, Instanzen für Häuser
+  und Bewuchs.
+- **Stadtplan als Daten** (`src/world/layout.js`): Straßen, Grundstücke und
+  Werkstätten entstehen aus einer Beschreibung. Die Simulation greift auf
+  dieselbe Gebäudeliste zu.
 - **Simulation getrennt von der Darstellung:** `src/sim/` rechnet in festen
   Zeitschritten mit festem Zufalls-Startwert und kennt kein Three.js. Dadurch
   lässt sich die Wirtschaft automatisch testen (Vitest) und ausbalancieren.
-- `src/render/` für die 3D-Szene, `src/ui/` für Fenster als HTML über der
-  Szene, `src/data/` für Waren, Rezepte und Gebäude als Datendateien.
+- `src/ui/` für Fenster als HTML über der Szene, `src/data/` für Waren,
+  Rezepte und Gebäude als Datendateien.
 - Spielstände im Browser-Speicher (IndexedDB), Export als Datei.
 - Leistung: Gebäude je Material zu einem Netz verschmolzen, Wiederholungen
   als Instanzen.
@@ -98,41 +114,66 @@ Das verbindet alle vier Berufe zu einem gemeinsamen Kreislauf.
 | --- | --- | --- |
 | 3D-Modelle, Vorschau, glTF-Export | `blender` (eigener Server, in `.mcp.json` eingetragen) | läuft |
 | Sichtprüfung im Browser | Playwright (Bildschirmfotos der laufenden Szene) | läuft |
-| Texturen, Symbole, Porträts | ComfyUI-MCP auf deinem Rechner mit GPU | offen, braucht deine Hardware |
+| Texturen, Symbole, Porträts | ComfyUI-MCP auf dem Rechner zu Hause (4090) | vorhanden, noch nicht angebunden |
 | Geräusche und Musik | lokales Audiomodell | später, noch nicht geprüft |
 
 Arbeitsweise für jedes Modell: Skript unter `assets/` schreiben → `build_asset`
 → `render_preview` ansehen → verbessern → Export landet in `public/models/`.
 Der Baukasten `assets/kit.py` hält Maßstab, Ausrichtung und Stil einheitlich.
 
-### 3.3 Benötigte Modelle für den ersten Umfang (ca. 30)
+### 3.3 Arbeit für den Rechner zu Hause (ComfyUI)
 
-- Wohnhäuser: Fachwerkhaus in drei Varianten (eine vorhanden)
-- Werkstätten: Steinmetzhütte, Tischlerei, Weberei, Unterschlupf
-- Stadt: Rathaus, Kirche, Burg, Stadttor mit Mauerstück, Brücke, Brunnen, Pranger
-- Markt: vier Stände, Karren, Fässer, Kisten, Stoffballen, Steinblöcke, Holzstapel
-- Umgebung: Bäume, Zäune, Kähne, Steg
+Zwei Wege, die Sitzung dorthin zu bringen: Claude Code lokal im Projektordner
+starten (Blender- und ComfyUI-MCP sind dann beide erreichbar) oder diese
+Cloud-Sitzung über Remote Control mit dem Rechner verbinden.
+
+Zu erzeugen, jeweils kachelbar mit Farb-, Normalen- und Rauheitskarte:
+
+- Wände: Kalkputz, Backstein, Feldstein, Bretterschalung, Fachwerkbalken
+- Dächer: Biberschwanzziegel, Stroh, Holzschindel, Schiefer
+- Boden: Wiese, Trampelpfad, Kopfsteinpflaster, Ufersand, Ackerfurchen
+- Natur: Rinde, Laub und Nadeln als Blattkarten für dichtere Baumkronen
+- Oberfläche: Warensymbole, Porträts, Zunftzeichen, Pergament für Fenster
+
+Die Modelle bekommen dafür UV-Koordinaten im Baukasten (`assets/kit.py`).
+
+### 3.4 Modelle
+
+Vorhanden: Fachwerkhaus, Bürgerhaus, Traufenhaus, Handwerkerhaus, Kate,
+Scheune, Rathaus, Tischlerei, Marktstand, Brunnen, Steg, Kahn, Laubbaum,
+Kiefer, Busch.
+
+Noch zu bauen:
+
+- Werkstätten: Steinmetzhütte, Weberei, Unterschlupf des Diebes
+- Stadt: Kirche, Burg, Stadttor mit Mauerstück, Brücke, Pranger
+- Markt: Karren, Fässer, Kisten, Stoffballen, Steinblöcke
 - Figuren: Bürgerin, Bürger, Handwerker, Wache, Dieb (Stehen, Gehen, Arbeiten)
 
 ## 4. Meilensteine
 
-| Nr. | Inhalt | Ergebnis |
+| Nr. | Inhalt | Stand |
 | --- | --- | --- |
-| 0 | Pipeline und Technik-Demo | **erledigt** |
-| 1 | Stadt als Rohbau: Karte aus Daten, Kamera, anklickbare Gebäude, Tageszeit | begehbare Stadt aus Platzhaltern |
-| 2 | Wirtschaftskern: Waren, Rezepte, Markt, Tischler spielbar, Fenster, Spielstand | erstes spielbares Stück |
-| 3 | Steinmetz und Weber, Angestellte, Rohstoffhandel, erste Figuren auf den Straßen | drei Handwerke, Figuren-Versuch |
-| 4 | Dieb, Stadtwache, Strafen, Wächter | alle vier Berufe |
-| 5 | Konkurrenzfamilien, Ruf, Ereignisse (Markttag, Feuer, Hochwasser) | vollständige Partie |
-| 6 | Feinschliff: Texturen, restliche Modelle, Ton, Balance | vorzeigbare erste Fassung |
+| 0 | Asset-Pipeline über MCP | erledigt |
+| 1 | Stadtbild: Fluss, Tageslauf, Stadtplan, Rathaus, Grün, Tischlerei | erledigt |
+| 2 | Wirtschaftskern: Waren, Rezepte, Markt mit Preisbildung, Tischler spielbar, Fenster, Spielstand | als Nächstes |
+| 3 | Steinmetz und Weber mit eigenen Werkstätten, Angestellte, Rohstoffhandel, erste Figuren | offen |
+| 4 | Dieb, Stadtwache, Strafen, Wächter | offen |
+| 5 | Konkurrenzfamilien, Ruf, Ereignisse (Markttag, Feuer, Hochwasser) | offen |
+| 6 | Feinschliff: Texturen aus ComfyUI, restliche Modelle, Ton, Balance | offen, Texturen sobald der Rechner zu Hause erreichbar ist |
 
-## 5. Offene Entscheidungen
+## 5. Entscheidungen
 
-Empfehlung jeweils zuerst; ohne Einspruch wird so gebaut.
+Getroffen:
 
-1. **Stil:** Low-Poly mit flachen Farben, Texturen später – oder von Anfang an
-   texturiert (setzt den Bildgenerator auf deinem Rechner voraus).
-2. **Zeit:** Echtzeit mit Pause – oder rundenweise Tage.
-3. **Wo entstehen die Assets:** Modelle in der Cloud-Sitzung und lokal
-   gleichermaßen; Bild-KI nur lokal bei dir. Dafür wäre wichtig zu wissen,
-   welche Grafikkarte du hast.
+- **Stil:** grafisch anspruchsvoll – aufwendiges Wasser, Himmel und Licht,
+  Texturen aus ComfyUI statt flacher Farben.
+- **Vorbild:** Mechaniken des Genres, aber eigene Namen, Texte, Grafik und
+  Oberfläche.
+
+Offen (Empfehlung zuerst; ohne Einspruch wird so gebaut):
+
+1. **Zeit:** Echtzeit mit Pause und drei Geschwindigkeiten – oder rundenweise
+   Tage mit Abrechnung dazwischen.
+2. **Umfang des Wirtschaftskerns:** zuerst nur der Tischler mit Einkauf,
+   Fertigung und Verkauf am Markt; Angestellte und Konkurrenz danach.

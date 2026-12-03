@@ -33,7 +33,7 @@ function ramp(keys, x, out) {
 const SUN_COLOR = [[-0.02, [1.0, 0.36, 0.12]], [0.06, [1.0, 0.55, 0.28]], [0.2, [1.0, 0.82, 0.62]], [0.5, [1.0, 0.96, 0.9]]];
 const HEMI_SKY = [[-0.25, [0.13, 0.2, 0.42]], [-0.05, [0.3, 0.32, 0.5]], [0.05, [0.85, 0.62, 0.5]], [0.2, [0.8, 0.86, 1.0]], [0.5, [0.75, 0.86, 1.0]]];
 const HEMI_GROUND = [[-0.25, [0.03, 0.04, 0.07]], [-0.05, [0.1, 0.09, 0.1]], [0.05, [0.3, 0.22, 0.16]], [0.3, [0.42, 0.36, 0.26]]];
-const HEMI_INTENSITY = [[-0.25, 0.45], [-0.05, 0.85], [0.05, 1.0], [0.3, 1.35]];
+const HEMI_INTENSITY = [[-0.25, 0.45], [-0.05, 0.85], [0.05, 1.1], [0.3, 1.9]];
 const FOG_COLOR = [[-0.25, [0.012, 0.02, 0.045]], [-0.08, [0.07, 0.08, 0.15]], [0.0, [0.3, 0.24, 0.26]], [0.08, [0.56, 0.46, 0.42]], [0.22, [0.76, 0.82, 0.9]], [0.5, [0.78, 0.86, 0.95]]];
 const FOG_DENSITY = [[-0.25, 0.0022], [-0.02, 0.003], [0.08, 0.0026], [0.25, 0.0022], [0.5, 0.0019]];
 const EXPOSURE = [[-0.25, 0.95], [-0.05, 0.9], [0.05, 0.62], [0.3, 0.5]];
@@ -250,7 +250,7 @@ export class DayNight {
     const dusk = smoothstep(-0.3, -0.03, alt) * (1 - smoothstep(-0.03, 0.12, alt));
 
     // Hauptlicht: Sonne, solange sie über dem Horizont steht, sonst der Mond
-    const sunStrength = smoothstep(-0.02, 0.22, alt) * 3.3;
+    const sunStrength = smoothstep(-0.02, 0.22, alt) * 3.0;
     const moonStrength = smoothstep(0.0, 0.2, this.moonDirection.y) * this.night * 0.55;
     if (alt > -0.02) {
       this.keyDirection.copy(this.sunDirection);

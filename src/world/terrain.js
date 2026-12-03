@@ -59,14 +59,35 @@ export function riverDistance(x, z) {
 }
 
 /** 0 in der Stadt, 1 in der Wildnis. */
-export const wilderness = (x, z) => smoothstep(70, 230, Math.hypot(x, z));
+export const wilderness = (x, z) => smoothstep(150, 320, Math.hypot(x, z - 35));
+
+// Felder vor der Stadt: Streifenfluren aus Weizen, Roggen, Flachs, Weide und Brache
+const CROPS = [0xb9a24e, 0xa8a05a, 0x7f9f9a, 0x8aa04c, 0x8a7350];
+const FIELD_BLOCKS = [
+  { x0: -125, x1: 125, z0: 138, z1: 205, alongX: true },
+  { x0: -238, x1: -162, z0: -5, z1: 118, alongX: false },
+  { x0: 162, x1: 238, z0: -5, z1: 118, alongX: false },
+];
+const STRIP = 30;
+
+/** Farbe des Feldes an dieser Stelle oder null, wenn dort kein Feld liegt. */
+export function fieldAt(x, z) {
+  for (let b = 0; b < FIELD_BLOCKS.length; b++) {
+    const block = FIELD_BLOCKS[b];
+    if (x < block.x0 || x > block.x1 || z < block.z0 || z > block.z1) continue;
+    const along = block.alongX ? x - block.x0 : z - block.z0;
+    if (along % STRIP < 1.6) return null; // Feldrain
+    return CROPS[(Math.floor(along / STRIP) * 3 + b * 2) % CROPS.length];
+  }
+  return null;
+}
 
 export function heightAt(x, z) {
   const d = riverDistance(x, z);
   const bank = smoothstep(RIVER_HALF_WIDTH * 0.35, RIVER_HALF_WIDTH + BANK_WIDTH, d);
   const wild = wilderness(x, z);
   const hills = (fbm(x * 0.006 + 40, z * 0.006 + 17, 4) - 0.45) * 22 * wild;
-  const bumps = (fbm(x * 0.05, z * 0.05, 3) - 0.5) * 0.8 * (0.25 + wild);
+  const bumps = (fbm(x * 0.05, z * 0.05, 3) - 0.5) * 0.9 * wild; // die Stadt selbst liegt eben
   const land = Math.max(TOWN_HEIGHT + hills + bumps, 0.7);
   const bed = -BED_DEPTH + (fbm(x * 0.07 + 9, z * 0.07, 3) - 0.5) * 1.6;
   return bed + (land - bed) * bank;
@@ -89,6 +110,7 @@ export function createTerrain() {
   // Gitter in der Mitte fein (ca. 1,4 m), nach außen immer gröber.
   const warp = (u) => 300 * u + 700 * u ** 5;
   const color = new THREE.Color();
+  const crop = new THREE.Color();
 
   let p = 0;
   for (let j = 0; j <= N; j++) {
@@ -105,6 +127,8 @@ export function createTerrain() {
       color.copy(COLORS.grassA).lerp(COLORS.grassB, smoothstep(0.35, 0.65, patch));
       color.lerp(COLORS.forest, wild * smoothstep(0.3, 0.7, fbm(x * 0.012 + 5, z * 0.012, 3)));
       color.lerp(COLORS.earth, (1 - wild) * smoothstep(0.5, 0.75, fbm(x * 0.09, z * 0.09 + 30, 2)) * 0.8);
+      const field = fieldAt(x, z);
+      if (field !== null) color.lerp(crop.setHex(field), 0.82);
       color.lerp(COLORS.sand, 1 - smoothstep(0.25, 1.1, h + (patch - 0.5) * 0.5));
       color.lerp(COLORS.bed, 1 - smoothstep(-1.4, -0.2, h));
       const grain = 0.9 + 0.2 * fbm(x * 0.6, z * 0.6, 2);

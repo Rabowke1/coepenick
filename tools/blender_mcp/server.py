@@ -35,6 +35,7 @@ ASSET_SRC = ROOT / "assets"
 MODEL_OUT = ROOT / "public" / "models"
 
 sys.path.insert(0, str(ASSET_SRC))
+sys.path.insert(1, str(ASSET_SRC / "buildings"))  # für _fachwerk
 import kit  # noqa: E402  (assets/kit.py)
 
 mcp = MCPServer("coepenick-blender")
@@ -101,11 +102,11 @@ def _export(name: str) -> dict:
 
 @blender_tool
 def list_assets() -> str:
-    """Listet alle Asset-Skripte unter assets/ (ohne kit.py)."""
+    """Listet alle Asset-Skripte unter assets/ (ohne kit.py und _hilfsmodule)."""
     names = sorted(
         str(p.relative_to(ASSET_SRC).with_suffix(""))
         for p in ASSET_SRC.rglob("*.py")
-        if p.name != "kit.py"
+        if p.name != "kit.py" and not p.name.startswith("_")
     )
     return json.dumps(names)
 

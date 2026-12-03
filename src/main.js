@@ -11,7 +11,7 @@ import { createTown } from './world/town.js';
 import { River } from './world/water.js';
 
 // Adresszeile: ?zeit=19.5 (Uhrzeit) · ?tempo=0 (Spielstunden je Sekunde)
-//              ?blick=fluss|nordufer · ?q=niedrig (halbe Schattenkarte, Pixelverhältnis 1)
+//              ?blick=markt|tischlerei|fluss|nordufer · ?q=niedrig (halbe Schattenkarte, Pixelverhältnis 1)
 const params = new URLSearchParams(location.search);
 const lowQuality = params.get('q') === 'niedrig';
 const pixelRatio = lowQuality ? 1 : Math.min(window.devicePixelRatio, 2);
@@ -30,11 +30,13 @@ const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerH
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.maxPolarAngle = Math.PI * 0.485;
 controls.minDistance = 6;
-controls.maxDistance = 260;
+controls.maxDistance = 420;
 controls.enableDamping = true;
 
 const VIEWS = {
-  stadt: [[52, 30, 62], [0, 2, -18]],
+  stadt: [[-70, 45, 95], [-10, 0, 5]],
+  markt: [[13, 5.5, 23], [-10, 6.5, 0]],
+  tischlerei: [[63, 8, 19], [50, 3.5, -4]],
   fluss: [[38, 4.2, -50], [-80, 0, -73]],
   nordufer: [[6, 3.4, -85], [-2, 7, -30]],
 };
@@ -58,6 +60,8 @@ const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.22, 0.6, 1.3);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
 
+let town = null;
+
 function resize() {
   const width = window.innerWidth;
   const height = window.innerHeight;
@@ -68,6 +72,7 @@ function resize() {
   composer.setSize(width, height);
   const buffer = renderer.getDrawingBufferSize(new THREE.Vector2());
   river.setSize(buffer.x, buffer.y);
+  town?.setViewport(buffer.y, camera.fov);
 }
 window.addEventListener('resize', resize);
 resize();
@@ -91,9 +96,9 @@ for (const button of speedButtons) {
 slider.addEventListener('input', () => dayNight.setTime(Number(slider.value)));
 showSpeed();
 
-let town = null;
 createTown(scene).then((created) => {
   town = created;
+  resize();
   document.body.dataset.ready = 'true';
 });
 
@@ -107,7 +112,7 @@ renderer.setAnimationLoop((now) => {
   camera.position.y = Math.max(camera.position.y, 0.6);
 
   dayNight.update(dt, hoursPerSecond, controls.target, camera);
-  town?.update(dayNight.night, dayNight.hours, dt);
+  town?.update(dayNight, dt);
   river.update(dayNight.elapsed, dayNight);
   bloom.threshold = dayNight.bloomThreshold;
   clock.textContent = `${dayNight.clock} Uhr`;

@@ -302,7 +302,7 @@ export class River {
     u.uKeyDir.value.copy(env.keyDirection);
     u.uKeyColor.value.copy(env.keyColor);
     u.uLight.value.copy(env.light);
-    u.uGlint.value = 2.2 + 9 * env.night; // Mondlicht ist schwach, soll aber sichtbar glitzern
+    u.uGlint.value = 2.2 + 2.5 * env.night; // Mondlicht ist schwach, soll aber sichtbar glitzern
   }
 
   /**
