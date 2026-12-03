@@ -156,16 +156,28 @@ function startGame(fresh) {
   savedHour = Math.floor(game.state.tick / TICKS_PER_HOUR);
 }
 
-// Kameraflug zu einem Gebäude
+// Kameraflug zu einem Gebäude und zurück. Beim Öffnen des ersten Fensters merkt
+// sich die Kamera ihren Platz; wechselt man von Gebäude zu Gebäude, bleibt dieser
+// Platz gemerkt, und beim Schließen fliegt sie dorthin zurück.
 const FOCUS = { tischlerei: [[67, 15, 25], [49, 2.5, -1]], markt: [[36, 25, 42], [9, 1.6, 2]] };
 let flight = null;
-function focus(place) {
-  following = false;
-  const [to, at] = FOCUS[place];
+let homeView = null;
+function flyTo(eye, target) {
   flight = {
     t: 0, fromEye: camera.position.clone(), fromTarget: controls.target.clone(),
-    eye: new THREE.Vector3(...to), target: new THREE.Vector3(...at),
+    eye: eye.clone(), target: target.clone(),
   };
+}
+function focus(place) {
+  following = false;
+  homeView ??= { eye: camera.position.clone(), target: controls.target.clone() };
+  const [to, at] = FOCUS[place];
+  flyTo(new THREE.Vector3(...to), new THREE.Vector3(...at));
+}
+function unfocus() {
+  if (!homeView) return;
+  flyTo(homeView.eye, homeView.target);
+  homeView = null;
 }
 
 // Kamera am Karren: Das Ziel wandert mit, drehen und zoomen bleibt frei
@@ -175,7 +187,10 @@ const shift = new THREE.Vector3();
 function follow(on) {
   following = on;
   followZoom = on && camera.position.distanceTo(controls.target) > 60;
-  if (on) flight = null;
+  if (on) {
+    flight = null;
+    homeView = null; // die Kamera gehört jetzt dem Karren
+  }
 }
 function followCart(dt) {
   if (!following || !agents) return;
@@ -311,6 +326,7 @@ Promise.all([createTown(scene), createAgents(scene)]).then(([createdTown, create
     newGame: () => { startGame(true); save(); },
     save,
     focus,
+    unfocus,
     follow,
     following: () => following,
   });

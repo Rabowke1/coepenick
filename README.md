@@ -31,7 +31,9 @@ Repository; Blender wird nur zum Ändern von Assets gebraucht.
 ## Spielen
 
 Du führst die Tischlerei an der Langen Gasse. Ein Klick auf die Werkstatt oder
-den Markt (oder das Schild darüber) öffnet das Fenster dazu.
+den Markt (oder das Schild darüber) öffnet das Fenster dazu, und die Kamera
+fliegt hin. Schließt du das Fenster (Esc, ✕ oder erneuter Klick aufs Schild),
+fliegt sie dorthin zurück, wo sie vorher stand.
 
 - **Aufträge:** Das Gesinde arbeitet das Auftragsbuch von oben nach unten ab.
   Vor das Haus tritt nur, wer ein Stück in Arbeit hat. Steht die Werkstatt

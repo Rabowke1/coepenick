@@ -27,7 +27,10 @@ export interface Host {
   setSpeed(speed: number): void;
   newGame(): void;
   save(): void;
+  /** Kamera zum Gebäude fliegen; beim ersten Mal merkt sie sich, wo sie stand */
   focus(place: Place): void;
+  /** Kamera dorthin zurück, wo sie vor dem ersten focus() stand */
+  unfocus(): void;
   /** Kamera an den Karren heften oder lösen */
   follow(on: boolean): void;
   following(): boolean;
@@ -144,16 +147,27 @@ export class Interface {
       } else if (event.key >= '1' && event.key <= '3') this.setSpeed(SPEEDS[Number(event.key)][0]);
       else if (event.key === 'Escape') {
         this.host.follow(false);
-        this.open(null);
+        this.show(null);
       } else return;
       this.update(true);
     });
   }
 
-  /** Öffnet das Fenster eines Gebäudes; null schließt es. */
+  /** Öffnet das Fenster eines Gebäudes samt Kameraflug; null schließt es und fliegt zurück. */
   open(place: Place | null): void {
-    this.panel = place;
+    this.show(place);
     this.update(true);
+  }
+
+  /**
+   * Wechselt das Fenster. Öffnen fliegt zum Gebäude (fly = false: Kamera bleibt),
+   * Schließen fliegt die Kamera dorthin zurück, wo sie vor dem Öffnen stand.
+   */
+  private show(place: Place | null, fly = true): void {
+    const was = this.panel;
+    this.panel = place;
+    if (place && fly) this.host.focus(place);
+    else if (!place && was) this.host.unfocus();
   }
 
   /** Meldung für ein paar Sekunden unter dem Kopfbalken. */
@@ -254,21 +268,15 @@ export class Interface {
           this.flash('Noch einmal klicken, um von vorn zu beginnen – der Spielstand geht verloren.');
         }
         break;
-      case 'open':
-        this.panel = this.panel === arg ? null : (arg as Place);
-        if (this.panel) this.host.focus(this.panel);
-        break;
-      case 'shop-show':
-        this.panel = 'tischlerei';
-        this.host.focus('tischlerei');
-        break;
-      case 'cart-order':
-        this.panel = 'tischlerei';
+      case 'open': this.show(this.panel === arg ? null : (arg as Place)); break;
+      case 'shop-show': this.show('tischlerei'); break;
+      case 'cart-order': // Befehle für den Karren: Die Kamera bleibt, wo sie ist (etwa am fahrenden Karren)
         this.tab = 'karren';
+        this.show('tischlerei', false);
         break;
       case 'cart-follow': this.host.follow(!this.host.following()); break;
       case 'overview-toggle': this.overview.classList.toggle('zu'); break;
-      case 'close': this.panel = null; break;
+      case 'close': this.show(null); break;
       case 'tab': this.tab = arg as Tab; break;
       case 'log-toggle': this.chronicle.classList.toggle('zu'); break;
 
