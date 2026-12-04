@@ -42,6 +42,7 @@ const BLOOM_THRESHOLD = [[-0.25, 0.9], [-0.06, 1.2], [0.0, 4.0], [0.1, 8.0]];
 const RAYLEIGH = [[-0.05, 3.2], [0.08, 2.6], [0.3, 1.3], [0.5, 1.1]];
 const TURBIDITY = [[-0.05, 7], [0.1, 5.5], [0.35, 3.2]];
 
+
 const domeVertex = /* glsl */ `
   varying vec3 vDir;
   void main() {
@@ -171,6 +172,7 @@ export class DayNight {
     this.sky.scale.setScalar(4000);
     this.sky.renderOrder = -10;
     this.sky.frustumCulled = false;
+    this.sky.userData.noAO = true;
     const su = this.sky.material.uniforms;
     su.mieCoefficient.value = 0.0025;
     su.mieDirectionalG.value = 0.9;
@@ -203,6 +205,7 @@ export class DayNight {
     );
     this.dome.renderOrder = -9;
     this.dome.frustumCulled = false;
+    this.dome.userData.noAO = true;
     scene.add(this.dome);
 
     this.hemisphere = new THREE.HemisphereLight(0xffffff, 0x444444, 1);
@@ -291,6 +294,17 @@ export class DayNight {
     // Sternhimmel dreht sich um die Himmelsachse (zeigt nach Norden, um den Breitengrad geneigt)
     this._rotation.makeRotationAxis(this._axis, (-this.hours / 24) * Math.PI * 2);
     du.uStarRotation.value.setFromMatrix4(this._rotation);
+  }
+
+  /** Schattenkarte: Kantenlänge und Weichheit. Eine neue Größe wird beim nächsten Bild angelegt. */
+  setShadowQuality(size, radius) {
+    const shadow = this.key.shadow;
+    if (shadow.mapSize.x !== size) {
+      shadow.mapSize.set(size, size);
+      shadow.map?.dispose();
+      shadow.map = null;
+    }
+    shadow.radius = radius;
   }
 
   /**

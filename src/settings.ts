@@ -18,14 +18,44 @@ export interface Settings {
   kameraflug: boolean;
   /** Tempo, mit dem WASD und Pfeiltasten die Karte schieben */
   kameratempo: 'langsam' | 'normal' | 'schnell';
-  /** Schattenkarte, Kantenglättung, Pixeldichte; wirkt nach dem Neuladen */
-  grafik: 'hoch' | 'niedrig';
+  /** Grafikstufe; „eigen“, sobald eine Einzelheit von der Stufe abweicht */
+  grafik: Preset | 'eigen';
+  /** Kantenglättung: Nachbearbeitung (FXAA, SMAA), Mehrfachabtastung (MSAA) oder beides */
+  kantenglaettung: 'aus' | 'fxaa' | 'smaa' | 'msaa4' | 'msaa8' | 'msaa8smaa';
+  /** Renderauflösung in Prozent der Bildschirmauflösung; über 100 ist Supersampling */
+  aufloesung: 50 | 75 | 100 | 150;
+  /** Größe und Weichheit der Schattenkarte */
+  schatten: 'niedrig' | 'mittel' | 'hoch' | 'ultra';
+  /** Umgebungsverdeckung (GTAO): Kontaktschatten in Ecken, Fugen und unter Dächern */
+  verdeckung: 'aus' | 'normal' | 'fein';
+  /** Lichtschein um helle Stellen (Bloom) */
+  lichtschein: boolean;
+  /** Farbgebung und Randabdunklung wie bei einer Filmkamera */
+  filmisch: boolean;
+  /** Wasserspiegelung in halber oder voller Auflösung */
+  wasser: 'einfach' | 'fein';
   /** Übersicht und Chronik eingeklappt (merkt sich der Knopf am Rand) */
   uebersichtZu: boolean;
   chronikZu: boolean;
 }
 
 export type SettingKey = keyof Settings;
+export type Preset = 'niedrig' | 'mittel' | 'hoch' | 'ultra';
+
+/** Einzelheiten der Grafik, die eine Stufe festlegt */
+export const GRAPHICS_KEYS = [
+  'kantenglaettung', 'aufloesung', 'schatten', 'verdeckung', 'lichtschein', 'filmisch', 'wasser',
+] as const;
+export type GraphicsKey = (typeof GRAPHICS_KEYS)[number];
+export type Graphics = Pick<Settings, GraphicsKey>;
+
+export const PRESETS: Record<Preset, Graphics> = {
+  niedrig: { kantenglaettung: 'fxaa', aufloesung: 75, schatten: 'niedrig', verdeckung: 'aus', lichtschein: true, filmisch: false, wasser: 'einfach' },
+  mittel: { kantenglaettung: 'smaa', aufloesung: 100, schatten: 'mittel', verdeckung: 'aus', lichtschein: true, filmisch: true, wasser: 'einfach' },
+  hoch: { kantenglaettung: 'msaa4', aufloesung: 100, schatten: 'hoch', verdeckung: 'normal', lichtschein: true, filmisch: true, wasser: 'einfach' },
+  ultra: { kantenglaettung: 'msaa8smaa', aufloesung: 150, schatten: 'ultra', verdeckung: 'fein', lichtschein: true, filmisch: true, wasser: 'fein' },
+};
+const PRESET_NAMES = Object.keys(PRESETS) as Preset[];
 
 export const DEFAULTS: Readonly<Settings> = {
   nachtsprung: true,
@@ -34,6 +64,7 @@ export const DEFAULTS: Readonly<Settings> = {
   kameraflug: true,
   kameratempo: 'normal',
   grafik: 'hoch',
+  ...PRESETS.hoch,
   uebersichtZu: false,
   chronikZu: false,
 };
@@ -45,7 +76,14 @@ export const CHOICES: { [K in SettingKey]: readonly Settings[K][] } = {
   turmuhr: ['spiel', 'echt'],
   kameraflug: [true, false],
   kameratempo: ['langsam', 'normal', 'schnell'],
-  grafik: ['hoch', 'niedrig'],
+  grafik: ['niedrig', 'mittel', 'hoch', 'ultra', 'eigen'],
+  kantenglaettung: ['aus', 'fxaa', 'smaa', 'msaa4', 'msaa8', 'msaa8smaa'],
+  aufloesung: [50, 75, 100, 150],
+  schatten: ['niedrig', 'mittel', 'hoch', 'ultra'],
+  verdeckung: ['aus', 'normal', 'fein'],
+  lichtschein: [true, false],
+  filmisch: [true, false],
+  wasser: ['einfach', 'fein'],
   uebersichtZu: [false, true],
   chronikZu: [false, true],
 };
@@ -80,6 +118,8 @@ export function loadSettings(store: Store | null): Settings {
     for (const key of Object.keys(DEFAULTS) as SettingKey[]) {
       if (isValid(key, record[key])) (settings as unknown as Record<string, unknown>)[key] = record[key];
     }
+    // Eine Stufe legt alle Einzelheiten fest (auch für Stände, die nur die Stufe kennen)
+    if (settings.grafik !== 'eigen') Object.assign(settings, PRESETS[settings.grafik]);
     return settings;
   }
   // noch keine gemeinsamen Einstellungen: die alten Einzelschlüssel übernehmen
@@ -90,6 +130,29 @@ export function loadSettings(store: Store | null): Settings {
     // gesperrter Speicher: Grundwerte
   }
   return settings;
+}
+
+/** Stufe, deren Einzelheiten genau zu den Einstellungen passen, sonst null */
+export function matchingPreset(settings: Graphics): Preset | null {
+  return PRESET_NAMES.find((name) => GRAPHICS_KEYS.every((key) => PRESETS[name][key] === settings[key])) ?? null;
+}
+
+/**
+ * Ändert eine Einstellung samt Folgen: Eine Stufe setzt alle Einzelheiten,
+ * eine Einzelheit macht die Grafik zu „eigen“ – es sei denn, sie trifft wieder
+ * genau eine Stufe. Liefert false für unbekannte Werte.
+ */
+export function change<K extends SettingKey>(settings: Settings, key: K, value: Settings[K]): boolean {
+  if (!isValid(key, value)) return false;
+  settings[key] = value;
+  if (key === 'grafik' && value !== 'eigen') Object.assign(settings, PRESETS[value as Preset]);
+  if ((GRAPHICS_KEYS as readonly string[]).includes(key)) settings.grafik = matchingPreset(settings) ?? 'eigen';
+  return true;
+}
+
+/** ob eine Einstellung die Darstellung betrifft */
+export function isGraphics(key: SettingKey): boolean {
+  return key === 'grafik' || (GRAPHICS_KEYS as readonly string[]).includes(key);
 }
 
 /** Schreibt die Einstellungen; liefert false, wenn der Browser es nicht erlaubt. */

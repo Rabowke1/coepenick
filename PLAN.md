@@ -34,6 +34,7 @@ Konsolenfehler) und mit automatischen Tests der Simulation:
 | Warenwirtschaft: Lieferanten und Nachfrage der Stadt, Konkurrenz, Jahreszeiten, Marktereignisse, Preisverlauf | läuft |
 | Laden mit Kundschaft, Kassenbuch, Nachtsprung, besser lesbare Oberfläche | läuft |
 | Einstellungen (Zeit beim Laden, Nachtsprung, Turmuhr, Kamera, Grafik, Leisten), dauerhaft im Browser | läuft |
+| Grafikstufen bis ultra: MSAA/SMAA/FXAA, Supersampling, Schattenkarte bis 8192, GTAO, Bloom, filmische Farbgebung, Wasserspiegelung | läuft |
 | Rathaus nach dem Köpenicker Vorbild mit Turmuhr; Ämter von Brunnenmeister bis Bürgermeister, Wahlen im Rat, Gunst, Beschlüsse, Stadtkasse, Anklagen, Ruin der Konkurrenz | läuft |
 | Texturen, Ton, weitere Berufe, Konkurrenzfamilien | offen |
 
@@ -48,6 +49,7 @@ Konsolenfehler) und mit automatischen Tests der Simulation:
 ![Meisterschreinerei mit dem Reiter Ausbau](docs/ausbau.jpg)
 ![Markt mit Preisverlauf, Angebot und Nachfrage](docs/markt.jpg)
 ![Rathaus am Markt mit dem Reiter Dein Amt](docs/rathaus.jpg)
+![Grafikstufe ultra am Abend](docs/grafik-ultra.jpg)
 
 Was noch nicht gemessen ist: die Bildrate auf echter Hardware. Geprüft wurde
 mit einem Software-Renderer ohne Grafikkarte; auf der 4090 ist reichlich

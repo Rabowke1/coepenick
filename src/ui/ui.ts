@@ -50,10 +50,8 @@ export interface Host {
   setSetting<K extends SettingKey>(key: K, value: Settings[K]): boolean;
   /** ob Einstellungen in diesem Browser gemerkt werden (nicht im Probespiel mit ?zeit) */
   remembers(): boolean;
-  /** Grafikstufe, mit der die Seite gerade läuft */
-  quality(): Settings['grafik'];
-  /** Spielstand sichern und die Seite neu laden */
-  reload(): void;
+  /** was die Grafik gerade tatsächlich rechnet */
+  renderInfo(): { width: number; height: number; samples: number; shadow: number; maxSamples: number };
 }
 
 /** Zeilen des Optionsfensters: Einstellung, Überschrift, Erklärung, Beschriftung je Wert */
@@ -69,8 +67,17 @@ const OPTION_GROUPS: [string, [SettingKey, string, string, Record<string, string
     ['kameraflug', 'Flug zum Gebäude', 'Beim Öffnen von Werkstatt, Markt oder Rathaus fliegt die Kamera hin und danach zurück.', { true: 'an', false: 'aus' }],
     ['kameratempo', 'Karte schieben', 'Tempo für W A S D und die Pfeiltasten (Umschalt bleibt der Schnellgang).', { langsam: 'langsam', normal: 'normal', schnell: 'schnell' }],
   ]],
-  ['Darstellung', [
-    ['grafik', 'Grafik', 'Hoch: feine Schatten und Kantenglättung. Niedrig: schont schwächere Rechner. Wirkt nach dem Neuladen.', { hoch: 'hoch', niedrig: 'niedrig' }],
+  ['Grafik', [
+    ['grafik', 'Grafikstufe', 'Stellt alle Einzelheiten darunter auf einmal ein. Ultra ist für starke Grafikkarten gedacht.', { niedrig: 'niedrig', mittel: 'mittel', hoch: 'hoch', ultra: 'ultra' }],
+    ['kantenglaettung', 'Kantenglättung', 'MSAA tastet jede Kante mehrfach ab und ist am saubersten, SMAA und FXAA glätten das fertige Bild und kosten wenig. Ultra nimmt beides.', { aus: 'aus', fxaa: 'FXAA', smaa: 'SMAA', msaa4: 'MSAA 4×', msaa8: 'MSAA 8×', msaa8smaa: '8× + SMAA' }],
+    ['aufloesung', 'Renderauflösung', 'Anteil der Bildschirmauflösung. Über 100 % wird größer gerechnet und verkleinert (Supersampling) – sehr scharf, aber teuer.', { 50: '50 %', 75: '75 %', 100: '100 %', 150: '150 %' }],
+    ['schatten', 'Schatten', 'Größe der Schattenkarte (1024 bis 8192 Punkte) und weichere Schattenränder.', { niedrig: 'niedrig', mittel: 'mittel', hoch: 'hoch', ultra: 'ultra' }],
+    ['verdeckung', 'Umgebungsverdeckung', 'GTAO: Kontaktschatten in Ecken, unter Dachüberständen, zwischen Ständen. „Fein“ rechnet in voller Auflösung.', { aus: 'aus', normal: 'normal', fein: 'fein' }],
+    ['lichtschein', 'Lichtschein', 'Helle Fenster, Laternen und Sonnenglanz auf dem Wasser strahlen leicht über (Bloom).', { true: 'an', false: 'aus' }],
+    ['filmisch', 'Farbgebung', 'Filmische Farbabstimmung mit sanfterem Kontrast und leicht abgedunkelten Bildrändern.', { true: 'an', false: 'aus' }],
+    ['wasser', 'Wasserspiegelung', 'Spiegelbild im Fluss in halber oder voller Auflösung.', { einfach: 'einfach', fein: 'fein' }],
+  ]],
+  ['Leisten', [
     ['uebersichtZu', 'Übersicht', 'Ob die Übersicht links oben aufgeklappt ist.', { false: 'offen', true: 'eingeklappt' }],
     ['chronikZu', 'Chronik', 'Ob die Chronik links unten aufgeklappt ist.', { false: 'offen', true: 'eingeklappt' }],
   ]],
@@ -299,7 +306,7 @@ export class Interface {
         ? [this.good, game.month, s.economy.events.map((e) => e.id).join(','), GOODS.map((g) => Math.round(this.mid(game, g.id) * 4)).join(',')].join(';')
         : this.panel === 'finanzen' ? [this.period, game.day, s.finance.journal.length, s.finance.journal[s.finance.journal.length - 1]?.tick].join(';')
         : this.panel === 'rathaus' ? this.hallKey(game)
-        : this.panel === 'optionen' ? this.host.settings().grafik
+        : this.panel === 'optionen' ? 'optionen'
         : '',
     ].join('|');
     if (structure !== this.structure) {
@@ -404,7 +411,6 @@ export class Interface {
         for (const key of Object.keys(DEFAULTS) as SettingKey[]) this.choose(key, DEFAULTS[key]);
         this.flash('Alle Einstellungen stehen wieder auf dem Anfang.');
         break;
-      case 'reload': this.host.reload(); break;
 
       case 'order-add': this.report(game.addOrder(arg as RecipeId, step === 5 ? 5 : 1)); break;
 
@@ -718,10 +724,11 @@ export class Interface {
 
   private options(): string {
     const groups = OPTION_GROUPS.map(([title, rows]) => `<h3>${title}</h3><ul class="liste optionen">${rows.map(([key, name, text, labels]) => {
-      const buttons = (CHOICES[key] as readonly Settings[SettingKey][]).map((choice) =>
+      const buttons = (CHOICES[key] as readonly Settings[SettingKey][]).filter((choice) => String(choice) in labels).map((choice) =>
         `<button class="klein breit" data-do="setting" data-arg="${key}=${String(choice)}" data-on="o.${key}.${String(choice)}">${labels[String(choice)]}</button>`).join('');
-      const extra = key === 'grafik' && this.host.settings().grafik !== this.host.quality()
-        ? `<small class="schlecht">Gerade läuft noch „${this.host.quality()}“.</small><button class="knopf siegel neu-laden" data-do="reload">Jetzt neu laden</button>` : '';
+      const extra = key === 'grafik'
+        ? '<small class="gut" data-hide="o.preset">Eigene Zusammenstellung – eine Stufe wählen setzt alles zurück auf diese Stufe.</small><small data-t="o.info"></small>'
+        : key === 'kantenglaettung' ? '<small class="schlecht" data-t="o.samples" data-hide="o.samples.ok"></small>' : '';
       return `<li><div class="text"><b>${name}</b><small>${text}</small>${extra}</div><div class="wahl" role="group" aria-label="${name}">${buttons}</div></li>`;
     }).join('')}</ul>`).join('');
     const note = this.host.remembers()
@@ -738,6 +745,12 @@ export class Interface {
     for (const key of Object.keys(CHOICES) as SettingKey[]) {
       for (const choice of CHOICES[key]) v[`o.${key}.${String(choice)}`] = settings[key] === choice;
     }
+    v['o.preset'] = settings.grafik !== 'eigen';
+    const info = this.host.renderInfo();
+    v['o.info'] = `Gerechnet wird mit ${number(info.width)} × ${number(info.height)} Bildpunkten${info.samples > 0 ? `, ${info.samples}-fach abgetastet` : ''}, Schattenkarte ${number(info.shadow)} Punkte.`;
+    const wanted = settings.kantenglaettung.startsWith('msaa8') ? 8 : settings.kantenglaettung === 'msaa4' ? 4 : 0;
+    v['o.samples.ok'] = wanted <= info.maxSamples;
+    v['o.samples'] = `Dein Grafiktreiber erlaubt höchstens ${info.maxSamples}-fache Abtastung; das Spiel nimmt so viel, wie geht.`;
   }
 
   private frame(title: string, subtitle: string, body: string): string {

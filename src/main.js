@@ -2,15 +2,11 @@
 // Darstellung (src/world) und Oberfläche (src/ui).
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { Game, TICKS_PER_DAY, TICKS_PER_HOUR } from './sim/game.ts';
-import { loadSettings, PAN_FACTOR, saveSettings } from './settings.ts';
+import { change, isGraphics, loadSettings, PAN_FACTOR, PRESETS, saveSettings } from './settings.ts';
 import { Interface } from './ui/ui.ts';
 import { createAgents } from './world/agents.js';
+import { Graphics } from './world/graphics.js';
 import { createRouteOverlay } from './world/routes.js';
 import { DayNight } from './world/sky.js';
 import { createTerrain, TOWN_HEIGHT } from './world/terrain.js';
@@ -20,7 +16,7 @@ import { River } from './world/water.js';
 // Maus: Kamera drehen (links), schieben (rechts), zoomen (Rad) · WASD oder Pfeiltasten: Karte bewegen (Umschalt: schnell)
 // Adresszeile: ?zeit=19.5 (neues Spiel, vorgespult bis zu dieser Uhrzeit, ohne Spielstand)
 //              ?tempo=0|1|3|10 (Geschwindigkeit, 0 = Pause) · ?neu (Spielstand verwerfen)
-//              ?blick=markt|tischlerei|fluss|nordufer|stadt · ?q=niedrig|hoch (Grafik, sonst wie eingestellt)
+//              ?blick=markt|tischlerei|fluss|nordufer|stadt · ?q=niedrig|mittel|hoch|ultra (Grafikstufe)
 const params = new URLSearchParams(location.search);
 // Mit ?zeit läuft ein Probespiel: kein Spielstand, keine gemerkten Einstellungen
 const persistent = !params.has('zeit');
@@ -34,9 +30,8 @@ function browserStore() {
 const store = persistent ? browserStore() : null;
 // Einstellungen (Optionsfenster) liegen getrennt vom Spielstand und bleiben über Neustarts erhalten
 const settings = loadSettings(store);
-const quality = params.has('q') ? (params.get('q') === 'niedrig' ? 'niedrig' : 'hoch') : settings.grafik;
-const lowQuality = quality === 'niedrig';
-const pixelRatio = lowQuality ? 1 : Math.min(window.devicePixelRatio, 2);
+// ?q=niedrig|mittel|hoch|ultra: Grafikstufe für diesen Besuch (wird erst gemerkt, wenn man Einstellungen ändert)
+if (params.get('q') in PRESETS) change(settings, 'grafik', params.get('q'));
 
 // Ladebildschirm (steht fertig in index.html): Fortschritt 0..1 und eine Zeile Text
 const loader = document.getElementById('lader');
@@ -53,7 +48,6 @@ THREE.DefaultLoadingManager.onProgress = (_url, loaded, total) => {
 };
 
 const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
-renderer.setPixelRatio(pixelRatio);
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.shadowMap.enabled = true;
@@ -82,56 +76,24 @@ const vector = (name, fallback) => params.get(name)?.split(',').map(Number) ?? f
 camera.position.set(...vector('auge', eye));
 controls.target.set(...vector('ziel', target));
 
-const dayNight = new DayNight(scene, renderer, lowQuality ? 2048 : 4096);
+const dayNight = new DayNight(scene, renderer);
 dayNight.setTime(Number(params.get('zeit') ?? 6));
 scene.add(createTerrain());
 const river = new River();
 scene.add(river.mesh);
 
-const composer = new EffectComposer(
-  renderer,
-  new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: lowQuality ? 0 : 4 }),
-);
-composer.addPass(new RenderPass(scene, camera));
-// Wächter: Ein einzelner Bildpunkt ohne gültigen Wert (NaN, unendlich) würde vom
-// Bloom zu großen dunklen Rechtecken verschmiert. Solche Punkte werden schwarz.
-composer.addPass(new ShaderPass({
-  name: 'Zahlenwaechter',
-  uniforms: { tDiffuse: { value: null } },
-  vertexShader: /* glsl */ `
-    varying vec2 vUv;
-    void main() {
-      vUv = uv;
-      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-    }
-  `,
-  fragmentShader: /* glsl */ `
-    uniform sampler2D tDiffuse;
-    varying vec2 vUv;
-    void main() {
-      vec3 color = texture2D(tDiffuse, vUv).rgb;
-      if (any(isnan(color)) || any(isinf(color))) color = vec3(0.0);
-      gl_FragColor = vec4(clamp(color, 0.0, 60000.0), 1.0);
-    }
-  `,
-}));
-const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.22, 0.6, 1.3);
-composer.addPass(bloom);
-composer.addPass(new OutputPass());
+// Bildaufbau mit allen Grafikeinstellungen (Kantenglättung, Auflösung, Schatten, Verdeckung …)
+const graphics = new Graphics(renderer, scene, camera, dayNight, river);
 
 let town = null;
 
+// Rauchpartikel hängen an der Höhe des Zeichenpuffers (ändert sich auch mit der Auflösung)
+graphics.onResize = (buffer) => town?.setViewport(buffer.y, camera.fov);
+graphics.apply(settings);
 function resize() {
-  const width = window.innerWidth;
-  const height = window.innerHeight;
-  camera.aspect = width / height;
+  camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
-  renderer.setSize(width, height);
-  composer.setPixelRatio(pixelRatio);
-  composer.setSize(width, height);
-  const buffer = renderer.getDrawingBufferSize(new THREE.Vector2());
-  river.setSize(buffer.x, buffer.y);
-  town?.setViewport(buffer.y, camera.fov);
+  graphics.resize();
 }
 window.addEventListener('resize', resize);
 resize();
@@ -388,20 +350,13 @@ Promise.all([createTown(scene), createAgents(scene)]).then(([createdTown, create
     sleep,
     settings: () => settings,
     setSetting: (key, value) => {
-      settings[key] = value;
+      if (!change(settings, key, value)) return false;
       if (key === 'turmuhr') town.setRealClock(value === 'echt');
+      if (isGraphics(key)) graphics.apply(settings);
       return saveSettings(store, settings);
     },
     remembers: () => store !== null,
-    quality: () => quality,
-    reload: () => {
-      // Spielstand sichern, dann ohne Schalter neu laden, die Einstellungen überstimmen würden
-      save();
-      const url = new URL(location.href);
-      url.searchParams.delete('neu');
-      url.searchParams.delete('q');
-      location.replace(url);
-    },
+    renderInfo: () => graphics.info(),
   });
   window.addEventListener('pagehide', save);
   document.body.dataset.ready = 'true';
@@ -452,11 +407,8 @@ renderer.setAnimationLoop((now) => {
   dayNight.update(dt, 0, controls.target, camera);
   town?.update(dayNight, dt);
   river.update(dayNight.elapsed, dayNight);
-  bloom.threshold = dayNight.bloomThreshold;
 
-  renderer.shadowMap.needsUpdate = true;
-  river.renderPasses(renderer, scene, camera, dayNight);
-  composer.render();
+  graphics.render();
 
   // Der Ladebildschirm fällt erst, wenn die fertige Stadt wirklich gezeichnet ist
   if (game && loader && framesReady++ === 2) {
@@ -469,7 +421,7 @@ renderer.setAnimationLoop((now) => {
 
 // Für Tests und zum Ausprobieren in der Konsole
 window.coepenick = {
-  scene, camera, controls, dayNight, river, TOWN_HEIGHT,
+  scene, camera, controls, dayNight, river, graphics, renderer, TOWN_HEIGHT,
   get game() { return game; },
   get ui() { return ui; },
   get agents() { return agents; },

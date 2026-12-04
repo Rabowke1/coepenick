@@ -12,6 +12,7 @@ einen MCP-Server. Plan und Stand: [PLAN.md](PLAN.md).
 ![Meisterschreinerei mit dem Reiter Ausbau](docs/ausbau.jpg)
 ![Markt mit Preisverlauf, Angebot und Nachfrage](docs/markt.jpg)
 ![Rathaus am Markt mit dem Reiter Dein Amt](docs/rathaus.jpg)
+![Grafikstufe ultra am Abend](docs/grafik-ultra.jpg)
 
 ## Voraussetzungen
 
@@ -110,9 +111,15 @@ fliegt sie dorthin zurück, wo sie vorher stand.
   mit „Nachtsprung: an“ geschieht das ab 23 Uhr von selbst.
 - **Einstellungen** (Zahnrad im Kopfbalken): Zeit beim Laden (läuft oder
   angehalten), Nachtsprung, Turmuhr, Kameraflug zu Gebäuden, Tempo beim
-  Kartenschieben, Grafik (hoch oder niedrig, wirkt nach dem Neuladen – der
-  Knopf dafür sichert vorher den Spielstand) und ob Übersicht und Chronik
-  eingeklappt sind. Sie liegen getrennt vom Spielstand im Browser und bleiben
+  Kartenschieben, ob Übersicht und Chronik eingeklappt sind, und die Grafik:
+  eine Stufe (*niedrig*, *mittel*, *hoch*, *ultra*) oder jede Einzelheit für
+  sich – Kantenglättung (FXAA, SMAA, MSAA 4× oder 8×, Ultra: MSAA und SMAA),
+  Renderauflösung von 50 bis 150 % (darüber Supersampling), Schatten (Karte
+  von 1024 bis 8192 Punkten, weichere Ränder), Umgebungsverdeckung (GTAO,
+  halbe oder volle Auflösung), Lichtschein, filmische Farbgebung und
+  Wasserspiegelung. Alles wirkt sofort; das Fenster zeigt, mit wie vielen
+  Bildpunkten, welcher Abtastung und welcher Schattenkarte gerade gerechnet
+  wird. Sie liegen getrennt vom Spielstand im Browser und bleiben
   über Neuladen, Neustart des Browsers und ein neues Spiel erhalten.
 - **Kamera:** `W` `A` `S` `D` oder die Pfeiltasten schieben die Karte
   (Umschalt: schneller). Linke Maustaste dreht, rechte schiebt, Mausrad zoomt.
@@ -129,7 +136,7 @@ Spiel beginnt neu. Über die Adresszeile:
 | `?tempo=0` | Geschwindigkeit beim Start: `0` (Pause), `1`, `3`, `10` |
 | `?blick=markt` | Kamera: `markt`, `tischlerei`, `fluss`, `nordufer`, `stadt` |
 | `?auge=x,y,z&ziel=x,y,z` | freie Kameraposition |
-| `?q=niedrig` | kleinere Schattenkarte, keine Kantenglättung (`?q=hoch` umgekehrt); überstimmt die Einstellung |
+| `?q=niedrig` | Grafikstufe für diesen Besuch: `niedrig`, `mittel`, `hoch`, `ultra` |
 
 ## Prüfen
 
@@ -179,10 +186,11 @@ assets/              Asset-Skripte (Blender-Python), Baukasten kit.py,
                      _fachwerk.py als gemeinsame Grundlage der Häuser
 public/models/       erzeugte glTF-Modelle
 src/main.js          Start, Hauptschleife, Nachbearbeitung
-src/settings.ts      Einstellungen: Grundwerte, Prüfung, Speicher im Browser
+src/settings.ts      Einstellungen: Grundwerte, Grafikstufen, Prüfung, Speicher
 src/sim/             Simulation ohne Three.js: Waren, Markt, Wegenetz,
                      Zeitschritt, Spielstand – mit Tests
 src/ui/              Oberfläche: Kopfbalken, Chronik, Fenster
-src/world/           Gelände, Fluss, Himmel, Stadtplan, Stadt, Figuren
+src/world/           Gelände, Fluss, Himmel, Stadtplan, Stadt, Figuren,
+                     Bildaufbau mit den Grafikeinstellungen (graphics.js)
 tools/blender_mcp/   MCP-Server und End-to-End-Test
 ```

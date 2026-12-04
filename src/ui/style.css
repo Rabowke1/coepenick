@@ -418,5 +418,4 @@ small.gut { color: var(--gruen); font-style: italic; }
 .knopf.einstellungen[aria-pressed='true'] { filter: brightness(1.15); }
 .optionen > li { align-items: flex-start; padding: 8px 0; }
 .optionen .text small { margin-top: 2px; }
-.optionen .wahl { display: flex; gap: 4px; flex-shrink: 0; padding-top: 2px; }
-.optionen .neu-laden { align-self: flex-start; margin-top: 6px; }
+.optionen .wahl { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; flex-shrink: 0; max-width: 58%; padding-top: 2px; }

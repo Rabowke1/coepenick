@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULTS, loadSettings, saveSettings, SETTINGS_KEY, type Store } from './settings.ts';
+import { change, DEFAULTS, GRAPHICS_KEYS, loadSettings, PRESETS, saveSettings, SETTINGS_KEY, type Store } from './settings.ts';
 
 function memory(entries: Record<string, string> = {}): Store & { data: Map<string, string> } {
   const data = new Map(Object.entries(entries));
@@ -19,7 +19,7 @@ describe('Einstellungen', () => {
 
   it('übersteht Speichern und Neuladen', () => {
     const store = memory();
-    const settings = { ...DEFAULTS, nachtsprung: false, turmuhr: 'echt' as const, kameratempo: 'schnell' as const, grafik: 'niedrig' as const, chronikZu: true };
+    const settings = { ...DEFAULTS, ...PRESETS.niedrig, nachtsprung: false, turmuhr: 'echt' as const, kameratempo: 'schnell' as const, grafik: 'niedrig' as const, chronikZu: true };
     expect(saveSettings(store, settings)).toBe(true);
     expect(loadSettings(store)).toEqual(settings);
   });
@@ -34,7 +34,7 @@ describe('Einstellungen', () => {
   });
 
   it('verwirft kaputte und unbekannte Werte einzeln', () => {
-    const store = memory({ [SETTINGS_KEY]: JSON.stringify({ nachtsprung: 'ja', start: 'pause', grafik: 'ultra', fremd: 1 }) });
+    const store = memory({ [SETTINGS_KEY]: JSON.stringify({ nachtsprung: 'ja', start: 'pause', grafik: 'extrem', aufloesung: 300, fremd: 1 }) });
     expect(loadSettings(store)).toEqual({ ...DEFAULTS, start: 'pause' });
     expect(loadSettings(memory({ [SETTINGS_KEY]: '{kaputt' }))).toEqual(DEFAULTS);
     expect(loadSettings(memory({ [SETTINGS_KEY]: '[1,2]' }))).toEqual(DEFAULTS);
@@ -48,5 +48,37 @@ describe('Einstellungen', () => {
     };
     expect(loadSettings(locked)).toEqual(DEFAULTS);
     expect(saveSettings(locked, DEFAULTS)).toBe(false);
+  });
+
+  it('legt mit einer Grafikstufe alle Einzelheiten fest', () => {
+    const settings = { ...DEFAULTS };
+    change(settings, 'grafik', 'ultra');
+    expect(settings).toMatchObject(PRESETS.ultra);
+    // Stände der vorigen Fassung kennen nur die Stufe: Die Einzelheiten kommen von ihr
+    expect(loadSettings(memory({ [SETTINGS_KEY]: JSON.stringify({ grafik: 'niedrig' }) }))).toMatchObject({ grafik: 'niedrig', ...PRESETS.niedrig });
+  });
+
+  it('wird eigen, sobald eine Einzelheit abweicht, und trifft zurück auf die Stufe', () => {
+    const settings = { ...DEFAULTS };
+    change(settings, 'verdeckung', 'fein');
+    expect(settings.grafik).toBe('eigen');
+    expect(settings.verdeckung).toBe('fein');
+    const store = memory();
+    saveSettings(store, settings);
+    expect(loadSettings(store)).toEqual(settings);
+    change(settings, 'verdeckung', PRESETS.hoch.verdeckung);
+    expect(settings.grafik).toBe('hoch');
+    expect(change(settings, 'aufloesung', 120 as never)).toBe(false);
+    expect(settings.aufloesung).toBe(100);
+  });
+
+  it('hat für jede Stufe gültige Einzelheiten, und die Stufen unterscheiden sich', () => {
+    const seen = new Set<string>();
+    for (const preset of Object.values(PRESETS)) {
+      const settings = { ...DEFAULTS };
+      for (const key of GRAPHICS_KEYS) expect(change(settings, key, preset[key] as never)).toBe(true);
+      seen.add(JSON.stringify(preset));
+    }
+    expect(seen.size).toBe(4);
   });
 });

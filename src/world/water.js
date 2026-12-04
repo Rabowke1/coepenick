@@ -236,6 +236,8 @@ const fragmentShader = /* glsl */ `
 
 export class River {
   constructor() {
+    /** Spiegelung in halber (0.5) oder voller (1) Auflösung des Bildes */
+    this.reflectionScale = 0.5;
     const targetOptions = { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter };
     this.reflectionTarget = new THREE.WebGLRenderTarget(4, 4, targetOptions);
     this.refractionTarget = new THREE.WebGLRenderTarget(4, 4, targetOptions);
@@ -284,6 +286,8 @@ export class River {
     u.uTextureMatrix.value = this.textureMatrix;
 
     this.mesh = new THREE.Mesh(buildRibbon(), this.material);
+    // Die Umgebungsverdeckung (GTAO) würde die Wasserfläche verdunkeln; sie bekommt ihr Licht aus Spiegelung und Brechung
+    this.mesh.userData.noAO = true;
     this.mesh.name = 'fluss';
     this.mesh.frustumCulled = false;
   }
@@ -291,7 +295,7 @@ export class River {
   /** Größe des Zeichenpuffers in Pixeln. */
   setSize(width, height) {
     this.refractionTarget.setSize(width, height);
-    this.reflectionTarget.setSize(Math.ceil(width / 2), Math.ceil(height / 2));
+    this.reflectionTarget.setSize(Math.ceil(width * this.reflectionScale), Math.ceil(height * this.reflectionScale));
     this.material.uniforms.uResolution.value.set(width, height);
   }
 
