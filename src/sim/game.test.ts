@@ -5,6 +5,7 @@ import * as economy from './economy.ts';
 import * as market from './market.ts';
 import { DOOR } from './nav.ts';
 import { CART_CAPACITY, Game, TICKS_PER_DAY, TICKS_PER_HOUR, dateOf, isWorkTime, monthOf } from './game.ts';
+import { OFFICE, PERSONS, PLAYER, voters } from './politics.ts';
 import type { Stock } from './goods.ts';
 
 const world = createLayout();
@@ -509,5 +510,229 @@ describe('Spielstand', () => {
       expect(Number.isInteger(game.state.storage[good.id])).toBe(true);
       expect(game.state.storage[good.id]).toBeGreaterThanOrEqual(0);
     }
+  });
+});
+
+describe('Rathaus und Ämter', () => {
+  /** Alle Ratsmitglieder sind dir gewogen */
+  const charm = (game: Game) => {
+    for (const person of game.state.politics.persons) person.favour = 90;
+  };
+  /** Setzt dich in ein Amt, als wärst du gewählt */
+  const install = (game: Game, office: keyof typeof OFFICE) => {
+    const p = game.state.politics;
+    for (const seat of p.seats) if (seat.holder === PLAYER) seat.holder = 'mollner';
+    p.seats.find((seat) => seat.office === office)!.holder = PLAYER;
+    p.highest = Math.max(p.highest, OFFICE[office].tier);
+  };
+  const seatOf = (game: Game, office: string) => game.state.politics.seats.findIndex((seat) => seat.office === office);
+
+  it('setzt einen Rat mit sieben Sitzen ein, dessen Mitglieder in der Stadt leben', () => {
+    const game = Game.create(world);
+    const p = game.state.politics;
+    expect(p.seats).toHaveLength(7);
+    expect(voters(p)).toHaveLength(5);
+    expect(game.state.agents.filter((a) => a.role === 'ratsherr')).toHaveLength(PERSONS.length);
+    expect(game.office).toBeNull();
+    expect(game.state.log.some((e) => e.text.includes('Brunnenmeisters aus'))).toBe(true);
+  });
+
+  it('lässt nur zu, wer die Leiter hinaufsteigt', () => {
+    const game = Game.create(world);
+    game.state.money = 5000;
+    game.state.politics.reputation = 80;
+    for (const seat of game.state.politics.seats) seat.election = game.day + 2;
+    expect(game.canApply(seatOf(game, 'marktmeister'))).toMatch(/Brunnenmeister bewährt/);
+    expect(game.canApply(seatOf(game, 'buergermeister'))).toMatch(/bewährt/);
+    game.state.politics.highest = 2;
+    // Für den Rat braucht es einen Fürsprecher
+    for (const person of game.state.politics.persons) person.favour = 0;
+    expect(game.canApply(seatOf(game, 'ratsherr'))).toMatch(/Fürsprecher/);
+    charm(game);
+    expect(game.canApply(seatOf(game, 'ratsherr'))).toBeNull();
+    game.state.politics.reputation = 10;
+    expect(game.canApply(seatOf(game, 'ratsherr'))).toMatch(/Ansehen/);
+  });
+
+  it('wählt dich, wenn der Rat dir gewogen ist, und zahlt dann Sold', () => {
+    const game = Game.create(world);
+    const index = seatOf(game, 'brunnenmeister');
+    const fee = OFFICE.brunnenmeister.fee;
+    const money = game.state.money;
+    expect(game.apply(index)).toBeNull();
+    expect(game.state.money).toBe(money - fee);
+    expect(game.apply(index)).toMatch(/liegt dem Rat vor/);
+    charm(game);
+    expect(game.forecast(index).every((l) => l.choice === PLAYER)).toBe(true);
+    const day = game.state.politics.seats[index].election;
+    while (game.day < day || game.hours < 10.5) game.tick();
+    expect(game.office?.id).toBe('brunnenmeister');
+    expect(game.state.politics.highest).toBe(1);
+    expect(game.state.politics.ballots.at(-1)!.winner).toBe(PLAYER);
+    runUntil(game, 18.5);
+    expect(game.dayBook(game.day).income.amt).toBe(OFFICE.brunnenmeister.salary);
+  });
+
+  it('lässt dich durchfallen, wenn niemand für dich ist', () => {
+    const game = Game.create(world);
+    const index = seatOf(game, 'brunnenmeister');
+    game.apply(index);
+    for (const person of game.state.politics.persons) person.favour = -80;
+    const day = game.state.politics.seats[index].election;
+    while (game.day < day || game.hours < 10.5) game.tick();
+    expect(game.office).toBeNull();
+    expect(game.state.politics.seats[index].applied).toBe(false);
+    expect(game.state.politics.seats[index].election).toBe(day + OFFICE.brunnenmeister.term);
+  });
+
+  it('versammelt den Rat am Wahltag vor dem Rathaus', () => {
+    const game = Game.create(world);
+    const day = game.state.politics.seats[seatOf(game, 'brunnenmeister')].election;
+    while (game.day < day || game.hours < 10.4) game.tick();
+    const spots = new Set(game.rathausSpots);
+    const there = game.state.agents.filter((a) => a.role === 'ratsherr' && spots.has(a.node) && !a.route);
+    expect(there.length).toBeGreaterThanOrEqual(4);
+  });
+
+  it('gewinnt Gunst mit Gesprächen, Geschenken und Stücken aus der Werkstatt', () => {
+    const game = Game.create(world);
+    const grote = game.state.politics.persons.find((p) => p.id === 'grote')!;
+    const before = grote.favour;
+    expect(game.talk('grote')).toBeNull();
+    expect(game.talk('grote')).toMatch(/heute schon/);
+    expect(grote.favour).toBeGreaterThan(before);
+    run(game, 24);
+    const mid = grote.favour;
+    expect(game.gift('grote')).toBeNull();
+    expect(grote.favour).toBeGreaterThan(mid + 15);
+    // Der Unbestechliche weist Geld zurück
+    const lindow = game.state.politics.persons.find((p) => p.id === 'lindow')!;
+    const honest = lindow.favour;
+    game.gift('lindow');
+    expect(lindow.favour).toBeLessThan(honest);
+    // Ein Stück aus der Werkstatt, das er sich wünscht
+    run(game, 24);
+    const wish = grote.wish;
+    game.state.storage[wish] = 1;
+    const now = grote.favour;
+    expect(game.present('grote')).toBeNull();
+    expect(game.state.storage[wish]).toBe(0);
+    expect(grote.favour).toBeGreaterThan(now + 10);
+  });
+
+  it('vergibt Aufträge der Stadt an Amtsträger und zahlt über dem Marktpreis', () => {
+    const game = Game.create(world);
+    install(game, 'brunnenmeister');
+    runUntil(game, 6.5);
+    runUntil(game, 6.5);
+    const contract = game.state.politics.contract!;
+    expect(contract).not.toBeNull();
+    expect(game.deliver()).toMatch(/fehlt/);
+    for (const [id, n] of Object.entries(contract.goods)) game.state.storage[id as keyof typeof GOOD] += n!;
+    const value = Object.entries(contract.goods).reduce((sum, [id, n]) => sum + GOOD[id as keyof typeof GOOD].price * n!, 0);
+    expect(contract.pay).toBeGreaterThan(value);
+    const treasury = game.state.politics.treasury;
+    const money = game.state.money;
+    expect(game.deliver()).toBeNull();
+    expect(game.state.money).toBe(money + contract.pay);
+    expect(game.state.politics.treasury).toBe(treasury - contract.pay);
+    expect(game.state.politics.contract).toBeNull();
+  });
+
+  it('bringt Anträge durch den Rat, die auf den Markt wirken', () => {
+    const game = Game.create(world);
+    expect(game.propose('zunftzwang')).toMatch(/Ratsherr/);
+    install(game, 'ratsherr');
+    charm(game);
+    expect(game.propose('zunftzwang')).toBeNull();
+    const eco = game.state.economy;
+    expect(eco.edicts.map((e) => e.id)).toContain('zunftzwang');
+    expect(economy.supplyFactor(eco, 'haendler', game.month)).toBeLessThan(0.5);
+    expect(game.propose('holzzoll')).toMatch(/Tagen wieder/);
+    // Nach Ablauf ist der Zunftzwang wieder aufgehoben
+    run(game, 13 * 24);
+    expect(eco.edicts.map((e) => e.id)).not.toContain('zunftzwang');
+  });
+
+  it('lässt den Kämmerer in die Stadtkasse greifen, bis die Prüfung es aufdeckt', () => {
+    const game = Game.create(world);
+    install(game, 'kaemmerer');
+    const p = game.state.politics;
+    const treasury = p.treasury;
+    expect(game.embezzle(400)).toBeNull();
+    expect(p.treasury).toBe(treasury - 400);
+    expect(game.dayBook(game.day).income.stadtkasse).toBe(400);
+    expect(p.suspicion).toBeGreaterThan(50);
+    expect(game.embezzle(50)).toMatch(/morgen/);
+    // Bücher glätten senkt den Verdacht
+    const suspicion = p.suspicion;
+    expect(game.cookBooks()).toBeNull();
+    expect(p.suspicion).toBe(suspicion - 25);
+    // Hoher Verdacht fliegt früher oder später auf
+    p.suspicion = 100;
+    p.taken = 400;
+    for (let day = 0; day < 30 && p.ban < game.day; day++) run(game, 24);
+    expect(p.ban).toBeGreaterThan(game.day);
+    expect(game.office).toBeNull();
+    expect(game.state.finance.journal.some((b) => b.category === 'strafe' && b.amount === -600)).toBe(true);
+    expect(game.canApply(seatOf(game, 'brunnenmeister'))).toMatch(/verboten/);
+  });
+
+  it('kann Meister Wolter in den Bankrott treiben', () => {
+    const game = Game.create(world);
+    install(game, 'buergermeister');
+    const p = game.state.politics;
+    game.state.money = 5000;
+    expect(game.inspect()).toBeNull();
+    expect(game.audit()).toBeNull();
+    expect(p.ruin).toBeGreaterThan(40);
+    const wolterSeat = p.seats.findIndex((seat) => seat.holder === 'wolter');
+    p.ruin = 90;
+    run(game, 7 * 24);
+    expect(game.audit()).toBeNull();
+    expect(p.bankrupt).not.toBeNull();
+    expect(economy.supplyFactor(game.state.economy, 'wolter', game.month)).toBe(0);
+    expect(p.seats[wolterSeat].holder === 'wolter').toBe(false);
+    expect(game.inspect()).toMatch(/bankrott/);
+    // Nach 40 Tagen fängt er klein wieder an
+    run(game, 41 * 24);
+    expect(p.bankrupt).toBeNull();
+    expect(game.state.economy.edicts.map((e) => e.id)).not.toContain('bankrott');
+    expect(economy.supplyOf(game.state.economy, 'schemel', game.month).from.find((f) => f.supplier.id === 'wolter')!.amount).toBeGreaterThan(0);
+  });
+
+  it('entfernt Angeklagte aus dem Amt und setzt eine Nachwahl an', () => {
+    const game = Game.create(world);
+    install(game, 'buergermeister');
+    game.state.money = 5000;
+    const p = game.state.politics;
+    p.reputation = 100;
+    const target = 'rabe';
+    expect(game.accuseChance(target)).toBeGreaterThan(0.8);
+    let tries = 0;
+    while (p.seats.some((seat) => seat.holder === target) && tries++ < 10) {
+      p.ready.anklage = 0;
+      game.accuse(target);
+    }
+    const seat = p.seats.find((s) => s.office === 'marktmeister')!;
+    expect(seat.holder).toBeNull();
+    expect(seat.election).toBe(game.day + 2);
+    expect(game.state.politics.persons.find((x) => x.id === target)!.away).toBeGreaterThan(game.day);
+  });
+
+  it('richtet den Rat in älteren Spielständen nachträglich ein', () => {
+    const game = Game.create(world);
+    run(game, 30);
+    const old = JSON.parse(game.serialize());
+    old.version = 4;
+    delete old.politics;
+    delete old.economy.edicts;
+    old.agents = old.agents.filter((a: { role: string }) => a.role !== 'ratsherr');
+    const loaded = Game.load(world, JSON.stringify(old))!;
+    expect(loaded).not.toBeNull();
+    expect(loaded.state.politics.seats).toHaveLength(7);
+    expect(loaded.state.agents.filter((a) => a.role === 'ratsherr')).toHaveLength(PERSONS.length);
+    expect(loaded.state.politics.seats.every((seat) => seat.election > loaded.day)).toBe(true);
+    run(loaded, 48);
   });
 });

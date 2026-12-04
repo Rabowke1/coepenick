@@ -185,7 +185,12 @@ function startGame(fresh) {
 // Kameraflug zu einem Gebäude und zurück. Beim Öffnen des ersten Fensters merkt
 // sich die Kamera ihren Platz; wechselt man von Gebäude zu Gebäude, bleibt dieser
 // Platz gemerkt, und beim Schließen fliegt sie dorthin zurück.
-const FOCUS = { tischlerei: [[60, 18, 26], [45.5, 2.5, -3]], markt: [[36, 25, 42], [9, 1.6, 2]] };
+const FOCUS = {
+  tischlerei: [[60, 18, 26], [45.5, 2.5, -3]],
+  markt: [[36, 25, 42], [9, 1.6, 2]],
+  // über den Markt auf Schaugiebel und Eckturm; das Fenster rechts verdeckt nur Häuser
+  rathaus: [[66, 50, 30], [2, 17, -5]],
+};
 let flight = null;
 let homeView = null;
 function flyTo(eye, target) {
@@ -275,7 +280,7 @@ function panByKeys(dt) {
   camera.position.add(shift);
 }
 
-// Klick auf Werkstatt oder Markt öffnet das Fenster; das Rathaus verdeckt nur
+// Klick auf Werkstatt, Markt oder Rathaus öffnet das Fenster
 const pickBoxes = [];
 const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
@@ -341,11 +346,14 @@ Promise.all([createTown(scene), createAgents(scene)]).then(([createdTown, create
   block('tischlerei', workshop.footprint.x, workshop.footprint.z, workshop.lot.w, workshop.lot.d, TOWN_HEIGHT, TOWN_HEIGHT + 11);
   block('markt', layout.market.x, layout.market.z, layout.market.w, layout.market.d, TOWN_HEIGHT - 0.3, TOWN_HEIGHT + 0.1);
   for (const stall of layout.stalls) block('markt', stall.x, stall.z, 4, 3, TOWN_HEIGHT, TOWN_HEIGHT + 2.8);
-  block(null, layout.rathaus.x, layout.rathaus.z, layout.rathaus.w, layout.rathaus.d, TOWN_HEIGHT, TOWN_HEIGHT + 14);
+  // Rathaus mit Giebeln und Eckturm (Maße wie in assets/buildings/rathaus.py)
+  block('rathaus', layout.rathaus.x, layout.rathaus.z, layout.rathaus.w, layout.rathaus.d, TOWN_HEIGHT, TOWN_HEIGHT + 20);
+  block('rathaus', layout.rathaus.x + 4.95, layout.rathaus.z + 8.55, 5.4, 5.4, TOWN_HEIGHT, TOWN_HEIGHT + 38);
   signs.push(
     { key: 'tischlerei', position: workshopSign },
     { key: 'markt', position: new THREE.Vector3(layout.stalls[1].x + 2.5, TOWN_HEIGHT + 4.2, layout.market.z - 7) },
     { key: 'karren', position: cartSign, shown: () => game.state.trip !== null },
+    { key: 'rathaus', position: new THREE.Vector3(layout.rathaus.x + 7.4, TOWN_HEIGHT + 22.5, layout.rathaus.z) },
   );
 
   startGame(params.has('neu'));

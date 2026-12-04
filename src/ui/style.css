@@ -375,3 +375,34 @@ small.gut { color: var(--gruen); font-style: italic; }
   .chronik { width: 300px; }
   .uebersicht { width: 260px; }
 }
+
+/* Rathaus */
+.aemter > li { align-items: flex-start; }
+.aemter > li.eigen { background: rgba(107, 138, 69, 0.12); }
+.aemter > li.beworben { background: rgba(199, 154, 58, 0.14); }
+.aemter > li > .knopf, .aemter > li > .marke { align-self: center; }
+.liste li .text b em { font-style: italic; font-weight: 400; color: var(--tinte-blass); margin-left: 4px; }
+.stimmen { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 2px; }
+.stimme { font-size: 14px; padding: 1px 7px 2px; border-radius: 10px; border: 1px solid rgba(43, 29, 18, 0.35); cursor: help; }
+.stimme.fuer { background: rgba(107, 138, 69, 0.25); border-color: #4f6b33; }
+.stimme.gegen { background: rgba(168, 67, 47, 0.2); border-color: #8a2e1c; }
+.stimme.offen { background: rgba(43, 29, 18, 0.06); border-style: dashed; }
+.ratsmann { align-items: flex-start; }
+.knoepfe { display: flex; flex-direction: column; gap: 4px; align-self: center; }
+.knoepfe .knopf { font-size: 15px; padding: 3px 9px 4px; white-space: nowrap; }
+.befugnis .knoepfe { flex-direction: row; }
+.gunst { display: flex; align-items: center; gap: 6px; font-size: 15px; margin: 2px 0; }
+.gunst > div { flex: 1; max-width: 150px; height: 7px; border: 1px solid rgba(43, 29, 18, 0.55); border-radius: 2px; overflow: hidden;
+  background: linear-gradient(90deg, rgba(168, 67, 47, 0.18) 0 50%, rgba(107, 138, 69, 0.18) 50% 100%); }
+.gunst > div i { display: block; height: 100%; width: 50%; background: #7b6a55; }
+.gunst > div.gut i { background: linear-gradient(#6b8a45, #3f5d2a); }
+.gunst > div.schlecht i { background: linear-gradient(#a8432f, #7c2416); }
+.befugnis { align-items: flex-start; }
+.befugnis.zu { opacity: 0.55; }
+.befugnis > .knopf, .befugnis > .knoepfe { align-self: center; }
+.beschluss { display: flex; align-items: center; gap: 10px; margin-top: 6px; padding-top: 6px; border-top: 1px dotted rgba(43, 29, 18, 0.35); }
+.beschluss > div { flex: 1; display: flex; flex-direction: column; }
+.beschluss b { font-weight: 400; }
+.vorteile { margin: 0 0 8px 18px; font-size: 16px; }
+.vorteile li { list-style: '– '; }
+.mass > b { font-weight: 400; margin-left: auto; }

@@ -315,6 +315,42 @@ function createBirds(flocks) {
   return mesh;
 }
 
+// Eckturm des Rathauses in Modellkoordinaten (assets/buildings/rathaus.py: TX, TY,
+// TS/2, UHR_Z); die Zifferblätter zeigen nach SO, NO, NW und SW.
+const TOWER = { x: 4.95, y: -8.55, half: 2.1, clock: 20.6 };
+
+/** Zeiger der vier Turmuhren; jede Gruppe blickt mit +z aus der Wand. */
+function createTowerClocks(scene, ground) {
+  const metal = new THREE.MeshStandardMaterial({ color: 0x1d1a17, roughness: 0.5, metalness: 0.4 });
+  const hand = (length, width) => {
+    const geometry = new THREE.BoxGeometry(width, length, 0.03);
+    geometry.translate(0, length / 2 - 0.12, 0);
+    const mesh = new THREE.Mesh(geometry, metal);
+    mesh.castShadow = false;
+    return mesh;
+  };
+  const clocks = [];
+  for (let f = 0; f < 4; f++) {
+    const angle = Math.PI / 4 + (f * Math.PI) / 2 - Math.PI / 2;
+    // Blender (x, y) wird in three.js zu (x, -y)
+    const nx = Math.cos(angle);
+    const nz = -Math.sin(angle);
+    const out = TOWER.half + 0.13;
+    const group = new THREE.Group();
+    group.position.set(RATHAUS.x + TOWER.x + nx * out, ground + TOWER.clock, RATHAUS.z - TOWER.y + nz * out);
+    group.lookAt(group.position.x + nx, group.position.y, group.position.z + nz);
+    const hour = hand(0.62, 0.1);
+    const minute = hand(0.92, 0.065);
+    minute.position.z = 0.03;
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.08, 10).rotateX(Math.PI / 2), metal);
+    hub.position.z = 0.05;
+    group.add(hour, minute, hub);
+    scene.add(group);
+    clocks.push({ hour, minute });
+  }
+  return clocks;
+}
+
 export async function createTown(scene) {
   const loader = new GLTFLoader();
   const loaded = await Promise.all(MODELS.map((name) => loader.loadAsync(`${import.meta.env.BASE_URL}models/${name}.glb`)));
@@ -348,6 +384,7 @@ export async function createTown(scene) {
     scene, models.rathaus, [{ position: [RATHAUS.x, ground, RATHAUS.z], rotation: RATHAUS.rotation }], { glow: true },
   );
   homes.push({ glow: rathausGlow, index: 0, level: 0, lightsOn: 0.1, bedtime: 23.5 });
+  const clocks = createTowerClocks(scene, ground);
   const workshop = createWorkshop(scene, models, layout.workshops[0], ground, homes);
 
   // Markt: Brunnen und Stände
@@ -463,6 +500,14 @@ export async function createTown(scene) {
         changed.add(home.glow);
       }
       for (const attribute of changed) attribute.needsUpdate = true;
+
+      // Turmuhr: Stundenzeiger zweimal am Tag rundum, Minutenzeiger jede Stunde
+      const hourAngle = ((hours % 12) / 12) * Math.PI * 2;
+      const minuteAngle = (hours % 1) * Math.PI * 2;
+      for (const clock of clocks) {
+        clock.hour.rotation.z = -hourAngle;
+        clock.minute.rotation.z = -minuteAngle;
+      }
 
       lanternLevel += ((night > 0.35 ? 1 : 0) - lanternLevel) * Math.min(1, dt);
       for (const lantern of lanterns) lantern.intensity = lanternLevel * 26;

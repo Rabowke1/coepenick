@@ -33,6 +33,7 @@ Konsolenfehler) und mit automatischen Tests der Simulation:
 | Ausbau der Tischlerei: drei Stufen, neun Ausstattungen, 14 Waren, Baustelle mit Gerüst und Zimmerleuten | läuft |
 | Warenwirtschaft: Lieferanten und Nachfrage der Stadt, Konkurrenz, Jahreszeiten, Marktereignisse, Preisverlauf | läuft |
 | Laden mit Kundschaft, Kassenbuch, Nachtsprung, besser lesbare Oberfläche | läuft |
+| Rathaus nach dem Köpenicker Vorbild mit Turmuhr; Ämter von Brunnenmeister bis Bürgermeister, Wahlen im Rat, Gunst, Beschlüsse, Stadtkasse, Anklagen, Ruin der Konkurrenz | läuft |
 | Texturen, Ton, weitere Berufe, Konkurrenzfamilien | offen |
 
 ![Stadt am Vormittag](docs/stadt.jpg)
@@ -45,6 +46,7 @@ Konsolenfehler) und mit automatischen Tests der Simulation:
 ![Die Werkstatt im Ausbau zur Tischlerei](docs/ausbau-geruest.jpg)
 ![Meisterschreinerei mit dem Reiter Ausbau](docs/ausbau.jpg)
 ![Markt mit Preisverlauf, Angebot und Nachfrage](docs/markt.jpg)
+![Rathaus am Markt mit dem Reiter Dein Amt](docs/rathaus.jpg)
 
 Was noch nicht gemessen ist: die Bildrate auf echter Hardware. Geprüft wurde
 mit einem Software-Renderer ohne Grafikkarte; auf der 4090 ist reichlich

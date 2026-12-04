@@ -11,6 +11,7 @@ einen MCP-Server. Plan und Stand: [PLAN.md](PLAN.md).
 ![Die Werkstatt im Ausbau zur Tischlerei](docs/ausbau-geruest.jpg)
 ![Meisterschreinerei mit dem Reiter Ausbau](docs/ausbau.jpg)
 ![Markt mit Preisverlauf, Angebot und Nachfrage](docs/markt.jpg)
+![Rathaus am Markt mit dem Reiter Dein Amt](docs/rathaus.jpg)
 
 ## Voraussetzungen
 
@@ -33,8 +34,8 @@ Repository; Blender wird nur zum Ändern von Assets gebraucht.
 
 ## Spielen
 
-Du führst die Tischlerei an der Langen Gasse. Ein Klick auf die Werkstatt oder
-den Markt (oder das Schild darüber) öffnet das Fenster dazu, und die Kamera
+Du führst die Tischlerei an der Langen Gasse. Ein Klick auf die Werkstatt, den
+Markt oder das Rathaus (oder das Schild darüber) öffnet das Fenster dazu, und die Kamera
 fliegt hin. Schließt du das Fenster (Esc, ✕ oder erneuter Klick aufs Schild),
 fliegt sie dorthin zurück, wo sie vorher stand.
 
@@ -81,8 +82,26 @@ fliegt sie dorthin zurück, wo sie vorher stand.
   zeigt das Marktgeschehen und für jede Ware den Kurs der letzten 30 Tage; ein
   Klick auf die Ware zeigt, wer liefert, wer kauft und was gestern gehandelt
   wurde. Neuigkeiten und ein Marktbericht stehen jeden Morgen in der Chronik.
+- **Rathaus:** Die Stadt vergibt fünf Ämter, jedes auf Zeit und durch Wahl
+  im Rat: *Brunnenmeister*, *Marktmeister*, drei *Ratsherren*, *Kämmerer* und
+  *Bürgermeister*. Wer sich bewirbt, zahlt eine Gebühr und braucht genug
+  Ansehen und das nächstniedere Amt; ab dem Ratsherrn braucht es zudem einen
+  Fürsprecher im Rat. Gewählt wird um 10 Uhr im Rathaus – die fünf
+  Ratsmitglieder gehen dann sichtbar hinüber. Das Fenster zeigt vor jeder
+  Wahl, wie die Stimmen gerade stehen. Gunst gewinnst du im Reiter *Der Rat*
+  durch Gespräche, Geld (wirkt bei den Käuflichen, kränkt die Ehrlichen, kann
+  ruchbar werden) oder ein Stück aus deiner Werkstatt, das sich jemand
+  wünscht. Ansehen wächst mit Ausbau, Amt und Stiftungen und sinkt mit
+  Schulden. Jedes Amt bringt Sold, Aufträge der Stadt mit Aufschlag und
+  Befugnisse, die mit der Stufe wachsen: Marktschau bei der Konkurrenz,
+  Anträge im Rat (Zunftzwang, Holzzoll, Bauprogramm, Festmarkt) bis zu
+  Schoßprüfung, Griff in die Stadtkasse samt geglätteten Büchern und Anklagen
+  gegen Ratsmitglieder. Wer zu gierig greift, wird bei einer Rechnungsprüfung
+  ertappt, verliert das Amt und zahlt das Anderthalbfache zurück. Wird Meister
+  Wolters Tischlerei ruiniert, schließt sie eine Weile – der Markt gehört dann
+  dir.
 - **Übersicht** (links oben): Zustand der Werkstatt und des Karrens mit
-  Ladung und Fortschritt. Das Auge heftet die Kamera an den Karren.
+  Ladung und Fortschritt, dein Amt und anstehende Wahlen. Das Auge heftet die Kamera an den Karren.
 - **Zeit:** Leertaste hält an, `1`, `2`, `3` wählen die Geschwindigkeit. Nachts
   ruht die Werkstatt, der Markt hat von 6 bis 19 Uhr geöffnet. Nach
   Ladenschluss springt der Mond-Knopf (oder `N`) zum nächsten Morgen um 6 Uhr;
@@ -91,8 +110,9 @@ fliegt sie dorthin zurück, wo sie vorher stand.
   (Umschalt: schneller). Linke Maustaste dreht, rechte schiebt, Mausrad zoomt.
 
 Der Spielstand liegt im Browser und wird zu jeder vollen Spielstunde
-gesichert. Spielstände aus einer älteren Fassung des Spiels werden verworfen;
-das Spiel beginnt dann neu. Über die Adresszeile:
+gesichert. Spielstände der letzten Fassungen werden übernommen (das Rathaus
+mit seinem Rat kommt dann einfach hinzu); ältere werden verworfen, und das
+Spiel beginnt neu. Über die Adresszeile:
 
 | Parameter | Wirkung |
 | --- | --- |

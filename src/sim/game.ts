@@ -2,12 +2,17 @@
 // Spielsekunden, kennt kein Three.js und keinen Browser und ist mit festem
 // Startwert reproduzierbar. Der Zustand ist reines JSON (Spielstand).
 import {
-  GOOD, GOODS, RECIPE, emptyStock, weightOf,
+  GOOD, GOODS, RECIPE, RECIPES, emptyStock, weightOf,
   type Amounts, type GoodId, type RecipeId, type Stock,
 } from './goods.ts';
 import * as economy from './economy.ts';
 import * as market from './market.ts';
 import { DOOR, MARKET, Nav, SLOTS, type WorldInput } from './nav.ts';
+import * as politics from './politics.ts';
+import {
+  EDICT, ELECTION_HOUR, GRAB, NOTICE_DAYS, OFFICE, PERSON, PERSONS, PLAYER, POWER, SPONSOR_FAVOUR, clamp,
+  type Ballot, type EdictDef, type OfficeId, type PersonState, type PoliticsState, type PowerId,
+} from './politics.ts';
 import { FITTING, FITTINGS, ROMAN, STAGES, type Cost, type FittingId } from './workshop.ts';
 
 export const TICKS_PER_HOUR = 360;
@@ -29,11 +34,21 @@ const KNECHT_WAGE = 8;
 export const CART_HITCH = 1.9;
 const LOAD_TICKS = TICKS_PER_HOUR / 3;
 const TRADE_TICKS = TICKS_PER_HOUR / 2;
-const SAVE_VERSION = 4;
+const SAVE_VERSION = 5;
+/** Aufschlag auf Marktverkäufe ab dem Amt des Marktmeisters (bester Platz am Markt) */
+const MARKET_BONUS = 1.05;
+/** Ab dieser Stunde machen sich die Ratsherren am Wahltag auf den Weg; Figuren gehen nur 60 m in der Stunde */
+const SESSION_CALL = 8;
+/** Ende der Ratssitzung */
+const SESSION_END = 11;
+/** Stiftung an das Spital */
+export const DONATION = 40;
+/** Tage, die Wolters Werkstatt nach dem Bankrott leer steht */
+const WOLTER_GONE = 40;
 
 const MEN = ['Hinrich', 'Tile', 'Clawes', 'Mertin', 'Jacob', 'Bartold', 'Kersten', 'Wilke', 'Arnd', 'Heyne', 'Lorenz', 'Peter'];
 
-export type Role = 'buerger' | 'haendler' | 'geselle' | 'lehrling' | 'knecht' | 'zimmermann';
+export type Role = 'buerger' | 'haendler' | 'geselle' | 'lehrling' | 'knecht' | 'zimmermann' | 'ratsherr';
 export type Activity = 'steht' | 'geht' | 'arbeitet';
 
 export interface Job { order: number; recipe: RecipeId; progress: number; need: number }
@@ -67,6 +82,8 @@ export interface Agent {
   skill: number;
   slot: number;
   job: Job | null;
+  /** Ratsherren und Amtsträger: Id der Person in der Stadtpolitik */
+  person?: string;
 }
 
 export interface Order { id: number; recipe: RecipeId; /** 0 = Dauerauftrag */ total: number; done: number }
@@ -95,14 +112,18 @@ export type Tone = 'gut' | 'schlecht' | 'neutral' | 'markt';
 
 // ------------------------------------------------------------ Kassenbuch
 
-export type Category = 'laden' | 'markt' | 'loehne' | 'einkauf' | 'ausbau' | 'anwerbung';
+export type Category = 'laden' | 'markt' | 'amt' | 'stadtkasse' | 'loehne' | 'einkauf' | 'ausbau' | 'anwerbung' | 'politik' | 'strafe';
 export const CATEGORIES: { id: Category; name: string; income: boolean }[] = [
   { id: 'laden', name: 'Ladenverkauf', income: true },
   { id: 'markt', name: 'Verkauf am Markt', income: true },
+  { id: 'amt', name: 'Sold und Aufträge der Stadt', income: true },
+  { id: 'stadtkasse', name: 'Aus der Stadtkasse', income: true },
   { id: 'loehne', name: 'Löhne', income: false },
   { id: 'einkauf', name: 'Einkauf am Markt', income: false },
   { id: 'ausbau', name: 'Ausbau und Ausstattung', income: false },
   { id: 'anwerbung', name: 'Handgeld', income: false },
+  { id: 'politik', name: 'Gebühren, Geschenke, Stiftungen', income: false },
+  { id: 'strafe', name: 'Strafen', income: false },
 ];
 /** Einnahmen und Ausgaben eines Tages je Posten (Ausgaben positiv) */
 export interface DayBook { day: number; income: Partial<Record<Category, number>>; expenses: Partial<Record<Category, number>> }
@@ -160,6 +181,8 @@ export interface GameState {
   daily: { sell: Amounts; buy: Amounts } | null;
   finance: Finance;
   shop: ShopState;
+  /** Ämter, Rat und Stadtkasse */
+  politics: PoliticsState;
   /** zuletzt gemeldeter Grund, aus dem die Werkstatt stillsteht */
   stalled?: string | null;
   log: LogEntry[];
@@ -204,6 +227,11 @@ export function isWorkTime(hours: number): boolean {
 function pieces(amounts: Amounts): string {
   const parts = GOODS.filter((g) => (amounts[g.id] ?? 0) > 0).map((g) => `${amounts[g.id]} ${g.name}`);
   return parts.join(', ');
+}
+
+/** Amt im Genitiv mit Artikel: „das Amt des Marktmeisters", „die Wahl eines Ratsherrn" */
+function genitive(office: OfficeId): string {
+  return office === 'ratsherr' ? 'eines Ratsherrn' : `des ${OFFICE[office].name}s`;
 }
 
 function sum(values: Partial<Record<string, number>>): number {
@@ -253,6 +281,8 @@ export class Game {
   state: GameState;
   /** geplante Wege zwischen Werkstatt und Markt, je Richtung einmal berechnet */
   private legs = new Map<string, number[]>();
+  /** Plätze vor dem Rathaus, an denen sich der Rat versammelt */
+  private spots: number[] | null = null;
 
   private constructor(private world: WorldInput, state: GameState | null, seed: number) {
     this.nav = new Nav(world);
@@ -274,6 +304,7 @@ export class Game {
       daily: null,
       finance: { days: [], journal: [] },
       shop: { offer: {}, policy: 'ueblich', today: emptyShopDay(), yesterday: null },
+      politics: politics.initialPolitics(0, (list) => list[0]),
       log: [],
     };
   }
@@ -286,6 +317,7 @@ export class Game {
     game.addOrder('bretter', 0);
     while (game.state.tick < 6 * TICKS_PER_HOUR) game.tick();
     game.log('Du übernimmst die Tischlerei an der Langen Gasse. Geselle, Lehrling und Knecht stehen bereit.', 'neutral');
+    game.announceElections(NOTICE_DAYS - 1); // die Ausschreibungen von heute meldete schon der Morgen
     return game;
   }
 
@@ -303,10 +335,23 @@ export class Game {
         state.finance = { days: [], journal: [] };
         state.shop = { offer: {}, policy: 'ueblich', today: emptyShopDay(), yesterday: null };
         delete (state as { balance?: unknown }).balance;
+        state.version = 4;
+      }
+      // Fassung 4 kannte noch keine Ämter: Der Rat wird mit seinen Mitgliedern eingesetzt
+      const council = state.version === 4;
+      if (council) {
+        state.economy.edicts = [];
         state.version = SAVE_VERSION;
       }
       const game = new Game(world, state, 0);
       if (state.version !== SAVE_VERSION || state.nodes !== game.nav.x.length || !Array.isArray(state.agents)) return null;
+      if (council) {
+        const day = game.day;
+        state.politics = politics.initialPolitics(day, (list) => list[Math.floor(game.random() * list.length)]);
+        game.addCouncillors();
+        game.announceElections(NOTICE_DAYS);
+        game.log('Im Rathaus am Markt werden Ämter vergeben. Wer Ansehen hat, kann sich bewerben – vom Brunnenmeister bis zum Bürgermeister.', 'neutral');
+      }
       return game;
     } catch {
       return null;
@@ -392,7 +437,9 @@ export class Game {
   get customersPerDay(): number {
     const s = this.state;
     const mood = economy.FURNITURE.reduce((f, id) => f + economy.demandFactor(s.economy, id, this.month), 0) / economy.FURNITURE.length;
-    return CUSTOMERS_PER_DAY[s.workshop.level] * POLICIES[s.shop.policy].visitors * mood;
+    // Ein angesehener Meister zieht mehr Kundschaft an
+    const fame = 1 + Math.max(0, s.politics.reputation - 30) / 250;
+    return CUSTOMERS_PER_DAY[s.workshop.level] * POLICIES[s.shop.policy].visitors * mood * fame;
   }
 
   /** Schickt ab und zu einen Bürger, der gerade nichts vorhat, zum Laden. */
@@ -630,6 +677,7 @@ export class Game {
       s.workshop.level = build.target as number;
       const stage = this.stage;
       this.log(`Der Ausbau ist vollendet: Deine Werkstatt ist jetzt eine ${stage.name}. ${stage.workplaces} Arbeitsplätze, Lager für ${stage.storage} Traglasten.`, 'gut');
+      this.repute(6);
     } else {
       const fitting = FITTING[build.target as FittingId];
       s.workshop.fittings.push(fitting.id);
@@ -862,6 +910,7 @@ export class Game {
     }
     if (s.tick % 30 === 0 && isWorkTime(hours)) this.watchWorkshop();
     if (s.tick % 60 === 0 && this.shopOpen) this.attractCustomer(hours);
+    if (s.tick % 30 === 0 && hours >= SESSION_CALL && hours < SESSION_END) this.summonCouncil(hours);
   }
 
   /** Meldet in der Chronik, wenn die Werkstatt zum Stillstand kommt – je Ursache einmal. */
@@ -878,8 +927,10 @@ export class Game {
     if (hour === MARKET_OPEN) {
       const report = economy.report(s.economy);
       if (report) this.log(report, 'markt');
+      this.cityMorning();
       for (const text of economy.marketMorning(s.market, s.economy, this.day, this.month, () => this.random())) this.log(text, 'markt');
     }
+    if (hour === ELECTION_HOUR) this.holdElections();
     if (hour === MARKET_CLOSE) for (const text of economy.marketClose(s.market, s.economy, this.month)) this.log(text, 'markt');
     if (hour === 7 && s.daily && !s.trip) {
       const sell: Amounts = {};
@@ -894,7 +945,11 @@ export class Game {
       const wages = this.wages;
       this.book('loehne', -wages, `Löhne für ${this.staff.length} Leute`);
       this.log(`Feierabend. Löhne gezahlt: ${wages} Groschen.`, s.money < 0 ? 'schlecht' : 'neutral');
-      if (s.money < 0) this.log('Die Kasse ist leer – du stehst in der Kreide.', 'schlecht');
+      this.paySalaries();
+      if (s.money < 0) {
+        this.log('Die Kasse ist leer – du stehst in der Kreide. Das spricht sich herum.', 'schlecht');
+        this.repute(-1);
+      }
     }
     if (hour === 21) {
       const today = this.dayBook(this.day);
@@ -937,6 +992,25 @@ export class Game {
     this.addAgent({ role: 'geselle', name: MEN[0], home: door, wage: HIRE.geselle.wage, skill: HIRE.geselle.skill, slot: 0 });
     this.addAgent({ role: 'lehrling', name: MEN[1], home: door, wage: HIRE.lehrling.wage, skill: HIRE.lehrling.skill, slot: 1 });
     this.addAgent({ role: 'knecht', name: MEN[2], home: door, wage: KNECHT_WAGE });
+    this.addCouncillors();
+  }
+
+  /** Die Bürger der Stadtpolitik wohnen in den Häusern nahe am Markt. */
+  private addCouncillors(): void {
+    const { nav, world } = this;
+    const doors = world.houses
+      .map((house, i) => ({ door: nav.doors[i], far: Math.hypot(house.x - world.market.x, house.z - world.market.z), barn: house.variant === 'scheune' }))
+      .filter((h) => !h.barn)
+      .sort((a, b) => a.far - b.far)
+      .slice(0, 24);
+    for (const person of PERSONS) {
+      if (this.state.agents.some((a) => a.person === person.id)) continue;
+      const [home] = doors.splice(Math.floor(this.random() * doors.length), 1);
+      this.addAgent({
+        role: 'ratsherr', name: person.name, person: person.id, home: home.door,
+        wake: 5.6 + this.random() * 1.2, bed: 20.5 + this.random() * 1.5,
+      });
+    }
   }
 
   private addAgent(init: Partial<Agent> & { role: Role; home: number }): Agent {
@@ -1028,7 +1102,7 @@ export class Game {
       }
       return;
     }
-    if (agent.role !== 'buerger' && agent.role !== 'haendler') return;
+    if (agent.role !== 'buerger' && agent.role !== 'haendler' && agent.role !== 'ratsherr') return;
     if (agent.role === 'buerger' && agent.node === nav.yard.tuer) this.serveCustomer(agent);
 
     const night = hours >= agent.bed || hours < agent.wake;
@@ -1052,6 +1126,17 @@ export class Game {
       return;
     }
     const any = (list: number[]) => list[Math.floor(this.random() * list.length)];
+    // Ratssitzung: Wer abstimmt oder sich bewirbt, versammelt sich vor dem Rathaus
+    if (agent.role === 'ratsherr' && this.inSession(agent, hours)) {
+      const spots = this.rathausSpots;
+      const spot = spots[PERSONS.findIndex((p) => p.id === agent.person) % spots.length];
+      if (agent.node !== spot) this.go(agent, spot);
+      else {
+        agent.heading = Math.atan2(this.world.rathaus.x - this.nav.x[spot], this.world.rathaus.z - this.nav.z[spot]);
+        agent.until = this.state.tick + this.ticksUntil(SESSION_END);
+      }
+      return;
+    }
     let destination: number;
     const roll = this.random();
     if (agent.role === 'haendler') destination = nav.stallBack[agent.stall];
@@ -1196,6 +1281,8 @@ export class Game {
       sold[good.id] = count;
       trip.cargo[good.id] = 0;
     }
+    // Ab dem Marktmeister steht dein Knecht am besten Platz des Marktes
+    if (this.tier >= 2) income = Math.round(income * MARKET_BONUS);
     if (income > 0) this.book('markt', income, `${agent.name} verkauft ${pieces(sold)}`);
 
     const bought: Amounts = {};
@@ -1217,6 +1304,678 @@ export class Game {
     if (cost > 0) parts.push(`kauft ${pieces(bought)} für ${cost} Groschen`);
     if (parts.length > 0) this.log(`${agent.name} ${parts.join(' und ')}.`, 'gut');
     if (short) this.log(`${agent.name} konnte nicht alles einkaufen – Geld oder Ware am Markt reichten nicht.`, 'schlecht');
+  }
+
+  // ------------------------------------------------------------ Rathaus
+
+  get council(): PoliticsState {
+    return this.state.politics;
+  }
+
+  /** Sitz, den du gerade innehast (Index), oder -1 */
+  get seatIndex(): number {
+    return this.state.politics.seats.findIndex((seat) => seat.holder === PLAYER);
+  }
+
+  /** Dein Amt oder null */
+  get office(): politics.Office | null {
+    const i = this.seatIndex;
+    return i < 0 ? null : OFFICE[this.state.politics.seats[i].office];
+  }
+
+  /** Stufe deines Amts, 0 ohne Amt */
+  get tier(): number {
+    return this.office?.tier ?? 0;
+  }
+
+  person(id: string): PersonState {
+    return this.state.politics.persons.find((p) => p.id === id)!;
+  }
+
+  /** Amt, das eine Person gerade bekleidet, oder null */
+  officeOf(id: string): politics.Office | null {
+    const seat = this.state.politics.seats.find((s) => s.holder === id);
+    return seat ? OFFICE[seat.office] : null;
+  }
+
+  /** Name für Chronik und Fenster */
+  nameOf(id: string): string {
+    return id === PLAYER ? 'du' : PERSON[id]?.name ?? id;
+  }
+
+  /** Marktknoten vor dem Portal des Rathauses, nächste zuerst */
+  get rathausSpots(): number[] {
+    if (!this.spots) {
+      const { rathaus } = this.world;
+      const x = rathaus.x + rathaus.w / 2 + 2.5;
+      const z = rathaus.z;
+      this.spots = this.nav.marketNodes
+        .filter((n) => n !== this.nav.cartMarket && !this.nav.stallFront.includes(n))
+        .sort((a, b) => Math.hypot(this.nav.x[a] - x, this.nav.z[a] - z) - Math.hypot(this.nav.x[b] - x, this.nav.z[b] - z))
+        .slice(0, 9);
+    }
+    return this.spots;
+  }
+
+  /** Sitze, die heute gewählt werden */
+  get electionsToday(): number[] {
+    const day = this.day;
+    return this.state.politics.seats.map((seat, i) => (seat.election === day ? i : -1)).filter((i) => i >= 0);
+  }
+
+  /** true: Die Person gehört heute in die Ratssitzung (ab acht Uhr auf dem Weg, bis elf Uhr) */
+  private inSession(agent: Agent, hours: number): boolean {
+    if (!agent.person || hours < SESSION_CALL || hours >= SESSION_END) return false;
+    const p = this.state.politics;
+    const today = this.electionsToday;
+    if (today.length === 0) return false;
+    if (politics.voters(p).includes(agent.person)) return true;
+    return today.some((i) => politics.candidates(p, p.seats[i], this.day).includes(agent.person!));
+  }
+
+  /** Vor und während der Sitzung: Wer hingehört und nicht dort ist, macht sich auf den Weg. */
+  private summonCouncil(hours: number): void {
+    if (this.electionsToday.length === 0) return;
+    const spots = this.rathausSpots;
+    for (const agent of this.state.agents) {
+      if (agent.role !== 'ratsherr' || agent.route || !this.inSession(agent, hours)) continue;
+      if (agent.node !== spots[PERSONS.findIndex((p) => p.id === agent.person) % spots.length]) agent.until = this.state.tick;
+    }
+  }
+
+  /**
+   * Meldet die Ausschreibung von Ämtern: morgens die, deren Wahl in NOTICE_DAYS
+   * Tagen ist; mit within (Spielbeginn, neuer Rat) alle, deren Wahl höchstens
+   * so viele Tage entfernt ist.
+   */
+  private announceElections(within = -1): void {
+    const p = this.state.politics;
+    for (const seat of p.seats) {
+      const left = seat.election - this.day;
+      if (within < 0 ? left === NOTICE_DAYS : left >= 0 && left <= within) {
+        this.log(`Der Rat schreibt das Amt ${genitive(seat.office)} aus. Gewählt wird am ${dateOf(seat.election).replace(/ \d+$/, '')} um ${ELECTION_HOUR} Uhr im Rathaus.`, 'neutral');
+      }
+    }
+  }
+
+  /** Warum du dich nicht um den Sitz bewerben kannst; null, wenn es geht. */
+  canApply(index: number): string | null {
+    const p = this.state.politics;
+    const seat = p.seats[index];
+    if (!seat) return 'Diesen Sitz gibt es nicht.';
+    const office = OFFICE[seat.office];
+    if (seat.holder === PLAYER) return 'Du hast dieses Amt inne und stellst dich zur Wiederwahl.';
+    if (seat.applied) return 'Deine Bewerbung liegt dem Rat vor.';
+    if (p.seats.some((s) => s.applied)) return 'Du hast dich schon um ein anderes Amt beworben.';
+    if (this.day < p.ban) return `Dir ist jedes Amt verboten, noch ${p.ban - this.day} Tage.`;
+    const left = seat.election - this.day;
+    if (left > NOTICE_DAYS) return `Das Amt wird erst ${NOTICE_DAYS} Tage vor der Wahl ausgeschrieben.`;
+    if (left < 0 || (left === 0 && this.hours >= ELECTION_HOUR)) return 'Die Wahl ist schon vorbei.';
+    if (office.tier > p.highest + 1) {
+      const below = politics.OFFICES.find((o) => o.tier === office.tier - 1)!;
+      return `Erst musst du dich als ${below.name} bewährt haben.`;
+    }
+    if (this.tier >= office.tier) return 'Du hast schon ein Amt, das so hoch oder höher steht.';
+    if (p.reputation < office.minRep) return `Dafür braucht es mehr Ansehen (${office.minRep}, du hast ${Math.floor(p.reputation)}).`;
+    if (office.council && !this.sponsor()) return `Für einen Sitz im Rat braucht es einen Fürsprecher: ein Ratsmitglied, das dir wohlgesonnen ist (Gunst ab ${SPONSOR_FAVOUR}).`;
+    if (this.state.money < office.fee) return `Die Gebühr von ${office.fee} Groschen fehlt.`;
+    return null;
+  }
+
+  /** Ratsmitglied, das für dich bürgt, oder null */
+  sponsor(): string | null {
+    const p = this.state.politics;
+    const best = politics.voters(p).filter((v) => v !== PLAYER).map((v) => this.person(v)).sort((a, b) => b.favour - a.favour)[0];
+    return best && best.favour >= SPONSOR_FAVOUR ? best.id : null;
+  }
+
+  /** Reicht deine Bewerbung ein. Liefert eine Fehlermeldung oder null. */
+  apply(index: number): string | null {
+    const error = this.canApply(index);
+    if (error) return error;
+    const seat = this.state.politics.seats[index];
+    const office = OFFICE[seat.office];
+    seat.applied = true;
+    this.book('politik', -office.fee, `Bewerbung als ${office.name}`);
+    const sponsor = office.council ? this.sponsor() : null;
+    this.log(`Du bewirbst dich als ${office.name}${sponsor ? `, ${PERSON[sponsor].name} bürgt für dich` : ''}. Gewählt wird am ${dateOf(seat.election).replace(/ \d+$/, '')} um ${ELECTION_HOUR} Uhr.`, 'neutral');
+    return null;
+  }
+
+  /** Zieht die Bewerbung zurück; die Gebühr ist verloren. */
+  withdraw(index: number): void {
+    const seat = this.state.politics.seats[index];
+    if (!seat?.applied) return;
+    seat.applied = false;
+    this.log(`Du ziehst deine Bewerbung als ${OFFICE[seat.office].name} zurück.`, 'neutral');
+  }
+
+  /** Bewerber für einen Sitz bei der nächsten Wahl */
+  candidates(index: number): string[] {
+    const p = this.state.politics;
+    return politics.candidates(p, p.seats[index], this.day);
+  }
+
+  /** Wie die Ratsmitglieder gerade stimmen würden */
+  forecast(index: number): politics.Leaning[] {
+    const p = this.state.politics;
+    return politics.forecast(p, p.seats[index], this.day);
+  }
+
+  /** Ratssitzung um zehn: alle Wahlen des Tages. */
+  private holdElections(): void {
+    for (const index of this.electionsToday) this.elect(index);
+  }
+
+  private elect(index: number): void {
+    const p = this.state.politics;
+    const seat = p.seats[index];
+    const office = OFFICE[seat.office];
+    const day = this.day;
+    const list = politics.candidates(p, seat, day);
+    const before = seat.holder;
+    seat.applied = false;
+    seat.election = day + office.term;
+    if (list.length === 0) return;
+
+    const votes: Record<string, number> = Object.fromEntries(list.map((c) => [c, 0]));
+    for (const voter of politics.voters(p)) {
+      if (voter === PLAYER) {
+        if (list.includes(PLAYER)) votes[PLAYER]++;
+        continue;
+      }
+      let best = list[0];
+      let bestScore = -Infinity;
+      for (const c of list) {
+        const score = politics.esteem(p, voter, c, before) + (this.random() - 0.5) * 16;
+        if (score > bestScore) { best = c; bestScore = score; }
+      }
+      votes[best]++;
+    }
+    const standing = (c: string) => (c === PLAYER ? p.reputation : this.person(c).standing) + (c === before ? 0.5 : 0);
+    const winner = [...list].sort((a, b) => votes[b] - votes[a] || standing(b) - standing(a))[0];
+    p.ballots.push({ day, office: seat.office, votes, winner } satisfies Ballot);
+    if (p.ballots.length > 12) p.ballots.shift();
+
+    const tally = [...list].sort((a, b) => votes[b] - votes[a]).map((c) => `${c === PLAYER ? 'du' : PERSON[c].name} ${votes[c]}`).join(', ');
+    const title = `Ratssitzung, Wahl ${genitive(seat.office)} (${tally}):`;
+    if (winner === PLAYER) {
+      const old = this.seatIndex;
+      seat.holder = PLAYER;
+      if (old >= 0 && old !== index) this.refill(old, 'rückt nach');
+      p.highest = Math.max(p.highest, office.tier);
+      this.repute(before === PLAYER ? 2 : 5);
+      this.log(before === PLAYER ? `${title} Du bleibst ${office.name}.` : `${title} Du bist jetzt ${office.name}! ${office.duty[0].toUpperCase()}${office.duty.slice(1)}.`, 'gut');
+      if (before && before !== PLAYER) this.person(before).standing -= 4;
+    } else {
+      seat.holder = winner;
+      if (before === PLAYER) {
+        this.log(`${title} Du verlierst dein Amt an ${PERSON[winner].name}.`, 'schlecht');
+      } else {
+        const lost = list.includes(PLAYER);
+        this.log(`${title} ${PERSON[winner].name} ${winner === before ? 'bleibt im Amt' : 'wird gewählt'}.${lost ? ' Deine Bewerbung hatte keinen Erfolg.' : ''}`, lost ? 'schlecht' : 'neutral');
+        if (before && before !== winner) this.person(before).standing -= 4;
+      }
+      this.person(winner).standing += 3;
+    }
+  }
+
+  /** Besetzt einen frei gewordenen Sitz mit dem angesehensten Bürger ohne Amt. */
+  private refill(index: number, verb: string): void {
+    const p = this.state.politics;
+    const seat = p.seats[index];
+    seat.holder = null;
+    const next = politics.challengerFor(p, seat, this.day);
+    if (next) {
+      seat.holder = next;
+      this.log(`${PERSON[next].name} ${verb} als ${OFFICE[seat.office].name}.`, 'neutral');
+    } else {
+      seat.election = this.day + 2;
+    }
+  }
+
+  /** Abends zahlt die Stadtkasse den Sold aller Amtsträger. */
+  private paySalaries(): void {
+    const p = this.state.politics;
+    for (const seat of p.seats) if (seat.holder) p.treasury -= OFFICE[seat.office].salary;
+    const office = this.office;
+    if (office) this.book('amt', office.salary, `Sold als ${office.name}`);
+  }
+
+  /** Ändert dein Ansehen (0 bis 100). */
+  private repute(change: number): void {
+    const p = this.state.politics;
+    p.reputation = clamp(p.reputation + change, 0, 100);
+  }
+
+  /** Morgens um sechs: Stadtkasse, Gunst, Rechnungsprüfung, Wolters Lage, Aufträge, Verfügungen. */
+  private cityMorning(): void {
+    const s = this.state;
+    const p = s.politics;
+    const day = this.day;
+    p.treasury += politics.CITY_REVENUE;
+
+    // Verfügungen laufen aus
+    s.economy.edicts = s.economy.edicts.filter((edict) => {
+      if (edict.until > day) return true;
+      if (edict.id === 'bankrott') this.reopenWolter();
+      else {
+        const end = EDICT[edict.id]?.end ?? (edict.id === 'marktschau' || edict.id === 'schossstrafe' ? 'Meister Wolter liefert wieder wie gewohnt.' : null);
+        if (end) this.log(end, 'markt');
+      }
+      return false;
+    });
+
+    // Gunst und Ansehen der Bürger kehren langsam zu ihrem Grundwert zurück
+    for (const person of p.persons) {
+      const def = PERSON[person.id];
+      person.favour += (def.base - person.favour) * 0.06;
+      if (person.away < day) person.standing += (def.standing - person.standing) * 0.05;
+    }
+    const office = this.office;
+    if (office) this.repute(office.tier * 0.5);
+
+    // Rechnungsprüfung: Je größer der Verdacht, desto eher fällt die Lücke auf
+    if (office && office.tier >= 4 && p.treasury < 300) {
+      p.suspicion = Math.min(100, p.suspicion + 12);
+      this.log('Die Stadtkasse ist fast leer – im Rat wird gefragt, wohin das Geld geht.', 'schlecht');
+    }
+    if (p.taken > 0 && this.random() < (p.suspicion / 100) ** 2 * 0.6) this.caught();
+    p.suspicion = Math.max(0, p.suspicion - 3);
+    if (p.suspicion === 0) p.taken = 0;
+
+    // Feinde im Rat reden schlecht über dich
+    if (p.reputation > 5) {
+      for (const voter of politics.voters(p)) {
+        if (voter === PLAYER || this.person(voter).favour >= -35 || this.random() >= 0.07) continue;
+        this.repute(-3);
+        this.log(`${PERSON[voter].name} redet in den Schänken schlecht über dich. Dein Ansehen leidet.`, 'schlecht');
+        break;
+      }
+    }
+
+    this.watchWolter();
+
+    // Aufträge der Stadt
+    if (p.contract && p.contract.until < day) {
+      this.log(`Der Auftrag der Stadt ist verfallen: ${p.contract.text}. Der Rat ist verstimmt.`, 'schlecht');
+      this.repute(-4);
+      p.contract = null;
+      p.nextContract = day + 2;
+    }
+    if (!p.contract && office && day >= p.nextContract && p.treasury > 150) this.offerContract(office.tier);
+
+    this.announceElections();
+  }
+
+  // ------------------------------------------------------------ Gunst
+
+  /** Was eine Gefälligkeit heute verhindert; null, wenn es geht. */
+  courtBlocked(id: string): string | null {
+    const person = this.person(id);
+    if (!person) return 'Diese Person gibt es nicht.';
+    if (person.away >= this.day) return `${PERSON[id].name} ist nicht in der Stadt.`;
+    if (person.courted === this.day) return `Mit ${PERSON[id].name} hast du heute schon gesprochen.`;
+    return null;
+  }
+
+  /** Geld, das ein Geschenk an diese Person kostet */
+  giftCost(id: string): number {
+    return 15 + 10 * (this.officeOf(id)?.tier ?? 0);
+  }
+
+  /** Ein Gespräch: kostet nichts, bringt wenig. */
+  talk(id: string): string | null {
+    const error = this.courtBlocked(id);
+    if (error) return error;
+    const person = this.person(id);
+    person.courted = this.day;
+    const gain = person.favour < 25 ? 3 + Math.round(this.random() * 2) : 1;
+    person.favour = clamp(person.favour + gain, -100, 100);
+    this.log(`Du plauderst mit ${PERSON[id].name} über den Markt und das Wetter.`, 'neutral');
+    return null;
+  }
+
+  /** Ein Geldgeschenk – wirkt bei Bestechlichen, kränkt die Ehrlichen und kann ruchbar werden. */
+  gift(id: string): string | null {
+    const error = this.courtBlocked(id);
+    if (error) return error;
+    const cost = this.giftCost(id);
+    if (this.state.money < cost) return `Für ein Geschenk fehlen ${cost - this.state.money} Groschen.`;
+    const person = this.person(id);
+    const def = PERSON[id];
+    person.courted = this.day;
+    if (def.greed < 0.2) {
+      person.favour = clamp(person.favour - 8, -100, 100);
+      this.repute(-2);
+      this.log(`${def.name} weist dein Geld empört zurück. Er ist nicht käuflich – und erzählt es herum.`, 'schlecht');
+      return null;
+    }
+    this.book('politik', -cost, `Geschenk an ${def.name}`);
+    person.favour = clamp(person.favour + Math.round(6 + 24 * def.greed), -100, 100);
+    if (this.random() < 0.08) {
+      this.repute(-5);
+      this.log(`Dein Geschenk an ${def.name} wird ruchbar – man spricht von Bestechung.`, 'schlecht');
+    } else this.log(`${def.name} nimmt dein Geschenk dankbar an.`, 'gut');
+    return null;
+  }
+
+  /** Schenkt das Stück aus der Werkstatt, das sich die Person wünscht. */
+  present(id: string): string | null {
+    const error = this.courtBlocked(id);
+    if (error) return error;
+    const person = this.person(id);
+    const def = PERSON[id];
+    const good = GOOD[person.wish];
+    if (this.state.storage[person.wish] < 1) return `Im Lager liegt kein Stück ${good.name}.`;
+    this.state.storage[person.wish] -= 1;
+    person.courted = this.day;
+    person.favour = clamp(person.favour + 12 + Math.round(Math.min(18, good.price / 6)), -100, 100);
+    const others = def.wishes.filter((w) => w !== person.wish);
+    person.wish = others[Math.floor(this.random() * others.length)] ?? person.wish;
+    this.log(`Du schenkst ${def.name} ${politics.withArticle(good.id)} aus deiner Werkstatt. Er ist sichtlich erfreut.`, 'gut');
+    return null;
+  }
+
+  /** Stiftung an das Heilig-Geist-Spital: kauft Ansehen, einmal am Tag. */
+  donate(): string | null {
+    const p = this.state.politics;
+    if (p.donated === this.day) return 'Du hast heute schon gestiftet.';
+    if (this.state.money < DONATION) return `Für eine Stiftung fehlen ${DONATION - this.state.money} Groschen.`;
+    p.donated = this.day;
+    this.book('politik', -DONATION, 'Stiftung an das Spital');
+    const gain = p.reputation < 40 ? 3 : p.reputation < 60 ? 2 : 1;
+    this.repute(gain);
+    this.log(`Du stiftest ${DONATION} Groschen für das Spital. Die Leute sprechen gut von dir.`, 'gut');
+    return null;
+  }
+
+  // ------------------------------------------------------------ Aufträge der Stadt
+
+  private offerContract(tier: number): void {
+    const p = this.state.politics;
+    const pools: GoodId[][] = [
+      ['bretter', 'schemel', 'holzgeschirr'],
+      ['schemel', 'tisch', 'holzgeschirr'],
+      ['tisch', 'lehnstuhl', 'truhe', 'bettstatt'],
+      ['tisch', 'truhe', 'bettstatt', 'schrank', 'kunstkaestchen'],
+      ['lehnstuhl', 'truhe', 'schrank', 'kunstkaestchen', 'chorgestuehl'],
+    ];
+    const craftable = (id: GoodId) => RECIPES.some((r) => r.output === id && this.unlocked(r.id));
+    let pool = pools[tier - 1].filter(craftable);
+    if (pool.length === 0) pool = ['bretter', 'schemel', 'tisch'].filter((id) => craftable(id as GoodId)) as GoodId[];
+    const kinds = tier >= 3 && pool.length > 1 ? 2 : 1;
+    const goods: Partial<Record<GoodId, number>> = {};
+    const budget = 50 + 45 * tier;
+    for (let k = 0; k < kinds; k++) {
+      const [id] = pool.splice(Math.floor(this.random() * pool.length), 1);
+      goods[id] = Math.max(1, Math.round(budget / kinds / GOOD[id].price));
+    }
+    const value = Object.entries(goods).reduce((sum, [id, n]) => sum + GOOD[id as GoodId].price * n!, 0);
+    const pay = Math.round(value * (1.15 + 0.1 * tier));
+    const purpose = ['für Brunnen und Löschgerät', 'für die Marktbuden', 'für die Ratsstube', 'für die Kämmerei', 'für den Ratssaal'][tier - 1];
+    p.contract = { goods, pay, until: this.day + 5, text: `${pieces(goods)} ${purpose}` };
+    this.log(`Die Stadt bestellt bei dir: ${p.contract.text}, für ${pay} Groschen. Zu liefern bis zum ${dateOf(this.day + 5).replace(/ \d+$/, '')}.`, 'gut');
+  }
+
+  /** Liefert den Auftrag der Stadt aus dem Lager. */
+  deliver(): string | null {
+    const s = this.state;
+    const contract = s.politics.contract;
+    if (!contract) return 'Die Stadt hat gerade nichts bei dir bestellt.';
+    const missing = GOODS.filter((g) => (contract.goods[g.id] ?? 0) > s.storage[g.id]).map((g) => `${g.name} (${(contract.goods[g.id] ?? 0) - s.storage[g.id]})`);
+    if (missing.length > 0) return `Im Lager fehlt noch: ${missing.join(', ')}.`;
+    for (const good of GOODS) s.storage[good.id] -= contract.goods[good.id] ?? 0;
+    s.politics.treasury -= contract.pay;
+    this.book('amt', contract.pay, `Lieferung an die Stadt: ${pieces(contract.goods)}`);
+    this.repute(2);
+    this.log(`Du lieferst ${contract.text}. Die Stadt zahlt ${contract.pay} Groschen.`, 'gut');
+    s.politics.contract = null;
+    s.politics.nextContract = this.day + 2;
+    return null;
+  }
+
+  // ------------------------------------------------------------ Befugnisse
+
+  /** Warum die Befugnis gerade nicht geht; null, wenn sie geht. */
+  powerBlocked(id: PowerId): string | null {
+    const p = this.state.politics;
+    const power = POWER[id];
+    if (!power) return 'Diese Befugnis gibt es nicht.';
+    if (this.tier < power.tier) {
+      const office = politics.OFFICES.find((o) => o.tier === power.tier)!;
+      return `Das darf erst ein ${office.name}.`;
+    }
+    const ready = p.ready[id] ?? 0;
+    if (this.day < ready) return ready - this.day === 1 ? 'Erst morgen wieder.' : `Erst in ${ready - this.day} Tagen wieder.`;
+    if ((power.cost ?? 0) > this.state.money) return `Dafür fehlen ${(power.cost ?? 0) - this.state.money} Groschen.`;
+    if ((id === 'marktschau' || id === 'steuerpruefung') && p.bankrupt !== null) return 'Meister Wolter ist bankrott – da ist nichts mehr zu holen.';
+    if (id === 'griff' && p.treasury < GRAB[0]) return 'In der Stadtkasse ist kaum noch etwas.';
+    if (id === 'buecher' && p.suspicion === 0) return 'Niemand schöpft Verdacht – da gibt es nichts zu glätten.';
+    return null;
+  }
+
+  private spend(id: PowerId): void {
+    const power = POWER[id];
+    this.state.politics.ready[id] = this.day + Math.max(1, power.cooldown);
+    if (power.cost) this.book('politik', -power.cost, power.name);
+  }
+
+  /** Marktschau: Wolters Ware wird eingezogen, ein paar Tage liefert er weniger. */
+  inspect(): string | null {
+    const error = this.powerBlocked('marktschau');
+    if (error) return error;
+    const s = this.state;
+    this.spend('marktschau');
+    const seized: Amounts = {};
+    for (const id of Object.keys(economy.SUPPLIER.wolter.goods) as GoodId[]) {
+      const n = Math.floor(s.market[id] * 0.5);
+      if (n > 0) seized[id] = n;
+      s.market[id] -= n;
+    }
+    this.edict({ id: 'marktschau', until: this.day + 3, note: 'Marktschau: Wolter liefert weniger', supply: { wolter: 0.6 } });
+    s.politics.ruin = Math.min(100, s.politics.ruin + 12);
+    this.person('wolter').favour -= 12;
+    const what = pieces(seized);
+    this.log(`Marktschau: Du findest wackelige Beine und schiefe Zapfen bei Meister Wolter${what ? ` und ziehst ${what} ein` : ''}. Er schäumt vor Wut.`, 'gut');
+    this.checkWolter();
+    return null;
+  }
+
+  /** Bringt einen Beschluss in den Rat; als Bürgermeister erlässt du ihn selbst. */
+  propose(edictId: string): string | null {
+    const error = this.powerBlocked('antrag');
+    if (error) return error;
+    const def = EDICT[edictId];
+    if (!def) return 'Diesen Beschluss gibt es nicht.';
+    const s = this.state;
+    const p = s.politics;
+    if (s.economy.edicts.some((e) => e.id === def.id)) return `${def.name} gilt schon.`;
+    if (p.treasury < def.cost) return `Die Stadtkasse kann ${def.cost} Groschen nicht aufbringen.`;
+    this.spend('antrag');
+    if (this.tier >= 5) {
+      this.repute(-2);
+      for (const voter of politics.voters(p)) if (voter !== PLAYER) this.person(voter).favour -= 2;
+      this.enact(def);
+      this.log(`Kraft deines Amtes erlässt du: ${def.name}. Der Rat murrt, dass er nicht gefragt wurde.`, 'gut');
+      return null;
+    }
+    let yes = 1;
+    let no = 0;
+    for (const voter of politics.voters(p)) {
+      if (voter === PLAYER) continue;
+      const score = this.person(voter).favour + (def.bias[voter] ?? 0) + (p.reputation - 40) / 4 + (this.random() - 0.5) * 20;
+      if (score > -5) yes++;
+      else no++;
+    }
+    if (yes > no) {
+      this.enact(def);
+      this.log(`Der Rat stimmt deinem Antrag zu (${yes} zu ${no}): ${def.name}.`, 'gut');
+    } else {
+      this.repute(-1);
+      this.log(`Der Rat lehnt deinen Antrag ab (${yes} zu ${no}): ${def.name}.`, 'schlecht');
+    }
+    return null;
+  }
+
+  private enact(def: EdictDef): void {
+    const s = this.state;
+    s.politics.treasury -= def.cost;
+    this.edict({ id: def.id, until: this.day + def.days, note: def.note, demand: def.demand, supply: def.supply, blocks: def.blocks });
+    this.log(def.start, 'markt');
+  }
+
+  private edict(edict: economy.Edict): void {
+    const eco = this.state.economy;
+    eco.edicts = eco.edicts.filter((e) => e.id !== edict.id);
+    eco.edicts.push(edict);
+  }
+
+  /** Schoßprüfung bei Wolter: eine Strafe in die Stadtkasse und halbe Lieferung. */
+  audit(): string | null {
+    const error = this.powerBlocked('steuerpruefung');
+    if (error) return error;
+    const p = this.state.politics;
+    this.spend('steuerpruefung');
+    p.treasury += 60;
+    p.ruin = Math.min(100, p.ruin + 25);
+    this.person('wolter').favour -= 20;
+    this.edict({ id: 'schossstrafe', until: this.day + 5, note: 'Schoßprüfung: Wolter liefert nur die Hälfte', supply: { wolter: 0.5 } });
+    this.log('Schoßprüfung bei Meister Wolter: Er muss 60 Groschen Strafe in die Stadtkasse zahlen und schränkt seine Werkstatt ein.', 'gut');
+    this.checkWolter();
+    return null;
+  }
+
+  /** Griff in die Stadtkasse */
+  embezzle(amount: number): string | null {
+    const error = this.powerBlocked('griff');
+    if (error) return error;
+    if (!GRAB.includes(amount)) return 'Diesen Betrag gibt es nicht.';
+    const p = this.state.politics;
+    const take = Math.min(amount, Math.floor(p.treasury));
+    this.spend('griff');
+    p.treasury -= take;
+    p.taken += take;
+    p.suspicion = Math.min(100, p.suspicion + take / 6);
+    this.book('stadtkasse', take, 'Aus der Stadtkasse');
+    this.log(`${take} Groschen wandern aus der Stadtkasse in deine Tasche.`, 'neutral');
+    return null;
+  }
+
+  /** Der Stadtschreiber glättet die Bücher. */
+  cookBooks(): string | null {
+    const error = this.powerBlocked('buecher');
+    if (error) return error;
+    const p = this.state.politics;
+    this.spend('buecher');
+    p.suspicion = Math.max(0, p.suspicion - 25);
+    this.log('Der Stadtschreiber rückt ein paar Zahlen zurecht. Der Verdacht verfliegt etwas.', 'neutral');
+    return null;
+  }
+
+  /** Erfolgsaussicht einer Anklage, 0 bis 1 */
+  accuseChance(id: string): number {
+    const p = this.state.politics;
+    const person = this.person(id);
+    const evidence = id === 'wolter' && p.ruin >= 50 ? 0.2 : 0;
+    return clamp(0.35 + (p.reputation - person.standing) / 150 + PERSON[id].greed * 0.25 + evidence, 0.1, 0.9);
+  }
+
+  /** Personen, die sich anklagen lassen: Amtsträger, die in der Stadt sind */
+  get accusable(): string[] {
+    const p = this.state.politics;
+    return p.seats.map((s) => s.holder).filter((h): h is string => h !== null && h !== PLAYER && this.person(h).away < this.day);
+  }
+
+  /** Anklage vor dem Rat */
+  accuse(id: string): string | null {
+    const error = this.powerBlocked('anklage');
+    if (error) return error;
+    if (!this.accusable.includes(id)) return 'Diese Person bekleidet kein Amt, das sie verlieren könnte.';
+    const p = this.state.politics;
+    const person = this.person(id);
+    const name = PERSON[id].name;
+    const chance = this.accuseChance(id);
+    this.spend('anklage');
+    if (this.random() < chance) {
+      const index = p.seats.findIndex((s) => s.holder === id);
+      const office = OFFICE[p.seats[index].office];
+      person.standing = Math.max(0, person.standing - 25);
+      person.away = this.day + 15;
+      person.favour = clamp(person.favour - 40, -100, 100);
+      p.seats[index].holder = null;
+      p.seats[index].election = this.day + 2;
+      this.repute(3);
+      if (id === 'wolter') p.ruin = Math.min(100, p.ruin + 30);
+      this.log(`Die Anklage hat Erfolg: ${name} verliert sein Amt als ${office.name} und muss die Stadt für 15 Tage meiden. Die Nachwahl ist am ${dateOf(this.day + 2).replace(/ \d+$/, '')}.`, 'gut');
+      this.checkWolter();
+    } else {
+      this.repute(-10);
+      person.favour = clamp(person.favour - 30, -100, 100);
+      for (const voter of politics.voters(p)) if (voter !== PLAYER && voter !== id) this.person(voter).favour -= 5;
+      this.log(`Die Anklage gegen ${name} bricht zusammen – die Zeugen widersprechen sich. Der Rat sieht dich schief an.`, 'schlecht');
+    }
+    return null;
+  }
+
+  /** Die Rechnungsprüfung findet die Lücke in der Stadtkasse. */
+  private caught(): void {
+    const p = this.state.politics;
+    const fine = Math.round(p.taken * 1.5);
+    p.treasury += p.taken;
+    this.book('strafe', -fine, 'Rückzahlung an die Stadtkasse');
+    const index = this.seatIndex;
+    if (index >= 0) this.refill(index, 'übernimmt dein Amt');
+    p.ban = this.day + 20;
+    p.suspicion = 0;
+    p.taken = 0;
+    for (const seat of p.seats) seat.applied = false;
+    this.repute(-30);
+    for (const person of p.persons) person.favour -= 15;
+    this.log(`Die Rechnungsprüfung deckt auf, dass Geld aus der Stadtkasse fehlt – die Spur führt zu dir! Du musst ${fine} Groschen zahlen${index >= 0 ? ', verlierst dein Amt' : ''} und darfst 20 Tage kein Amt bekleiden.`, 'schlecht');
+  }
+
+  // ------------------------------------------------------------ Konkurrenz
+
+  /** Täglich: Wie geht es Wolters Werkstatt? Billige Möbel und Druck aus dem Rathaus setzen ihr zu. */
+  private watchWolter(): void {
+    const p = this.state.politics;
+    if (p.bankrupt !== null) return;
+    const rates = this.state.economy.rates.wolter;
+    const goods = Object.entries(economy.SUPPLIER.wolter.goods) as [GoodId, number][];
+    const share = goods.reduce((sum, [id, base]) => sum + (rates[id] ?? base) / base, 0) / goods.length;
+    const before = p.ruin;
+    p.ruin = clamp(p.ruin - 1.5 + (share < 0.6 ? 2.5 : 0), 0, 100);
+    if (before < 50 && p.ruin >= 50) this.log('Meister Wolters Werkstatt steckt in der Klemme – er hat Schulden bei den Holzhändlern.', 'markt');
+    this.checkWolter();
+  }
+
+  private checkWolter(): void {
+    const s = this.state;
+    const p = s.politics;
+    if (p.bankrupt !== null || p.ruin < 100) return;
+    p.bankrupt = this.day;
+    const wolter = this.person('wolter');
+    wolter.away = this.day + WOLTER_GONE;
+    wolter.standing = 15;
+    const index = p.seats.findIndex((seat) => seat.holder === 'wolter');
+    if (index >= 0) {
+      p.seats[index].holder = null;
+      p.seats[index].election = this.day + 2;
+    }
+    this.edict({ id: 'bankrott', until: this.day + WOLTER_GONE, note: 'Wolters Werkstatt steht leer', supply: { wolter: 0 } });
+    this.log(`Meister Wolter ist bankrott! Seine Gläubiger pfänden die Werkbänke, die Werkstatt steht leer${index >= 0 ? ', sein Sitz im Rat ist verwaist' : ''}. Möbel macht in Coepenick jetzt nur noch einer: du.`, 'gut');
+  }
+
+  /** Nach dem Bankrott fängt Wolter klein wieder an. */
+  private reopenWolter(): void {
+    const s = this.state;
+    const p = s.politics;
+    p.bankrupt = null;
+    p.ruin = 30;
+    const rates = s.economy.rates.wolter;
+    for (const [id, base] of Object.entries(economy.SUPPLIER.wolter.goods) as [GoodId, number][]) rates[id] = base * 0.4;
+    this.log('Meister Wolter hat Geld geliehen und öffnet seine Werkstatt wieder – kleiner als früher, aber er ist zurück.', 'markt');
   }
 
   // ------------------------------------------------------------ Hilfen

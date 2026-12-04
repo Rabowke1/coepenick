@@ -116,4 +116,4 @@ export const FITTINGS: FittingDef[] = [
 
 export const FITTING = Object.fromEntries(FITTINGS.map((f) => [f.id, f])) as Record<FittingId, FittingDef>;
 
-export const ROMAN = ['', 'I', 'II', 'III'];
+export const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V'];

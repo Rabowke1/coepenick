@@ -50,7 +50,7 @@ export const SUPPLIER = Object.fromEntries(SUPPLIERS.map((s) => [s.id, s])) as R
 type Factors = Partial<Record<GoodId, number>>;
 type SupplyFactors = Partial<Record<SupplierId, number>>;
 
-interface Influence {
+export interface Influence {
   /** Nachfrage je Ware mal diesem Faktor */
   demand?: Factors;
   /** Liefermenge je Lieferant mal diesem Faktor */
@@ -162,6 +162,19 @@ export interface Flow {
   used: Stock;
 }
 
+/**
+ * Verfügung der Stadt (Ratsbeschluss oder Befugnis eines Amts), die wie ein
+ * Ereignis auf Angebot und Nachfrage wirkt; die Wirkung steht im Zustand selbst.
+ */
+export interface Edict extends Influence {
+  id: string;
+  /** Tag, an dessen Morgen die Verfügung endet */
+  until: number;
+  note: string;
+  /** Marktereignisse, die währenddessen nicht eintreten */
+  blocks?: string[];
+}
+
 export interface EconomyState {
   /** aktuelle Liefermenge je Lieferant und Ware in Stück je Tag (folgt dem Preis) */
   rates: Record<SupplierId, Amounts>;
@@ -175,6 +188,8 @@ export interface EconomyState {
   yesterday: Flow;
   /** zuletzt gemeldete Stimmung je Lieferant und Ware: -1 zieht sich zurück, 1 liefert reichlich */
   mood: Record<string, number>;
+  /** laufende Verfügungen der Stadt */
+  edicts: Edict[];
 }
 
 function emptyFlow(): Flow {
@@ -190,6 +205,7 @@ export function initialEconomy(): EconomyState {
     today: emptyFlow(),
     yesterday: emptyFlow(),
     mood: {},
+    edicts: [],
   };
 }
 
@@ -198,7 +214,7 @@ function seasons(month: string): Season[] {
 }
 
 function influences(eco: EconomyState, month: string): Influence[] {
-  return [...seasons(month), ...eco.events.map((e) => EVENT[e.id]).filter((e) => e !== undefined)];
+  return [...seasons(month), ...eco.events.map((e) => EVENT[e.id]).filter((e) => e !== undefined), ...eco.edicts];
 }
 
 /** Nachfrage gegenüber üblich (1) – Jahreszeit und Ereignisse */
@@ -295,7 +311,8 @@ export function marketMorning(stock: Stock, eco: EconomyState, day: number, mont
     return false;
   });
   if (eco.events.length < 2 && random() < EVENT_CHANCE) {
-    const open = EVENTS.filter((e) => (!e.months || e.months.includes(month))
+    const blocked = new Set(eco.edicts.flatMap((e) => e.blocks ?? []));
+    const open = EVENTS.filter((e) => (!e.months || e.months.includes(month)) && !blocked.has(e.id)
       && !eco.events.some((r) => r.id === e.id) && day - (eco.last[e.id] ?? -Infinity) >= EVENT_PAUSE);
     let pick = random() * open.reduce((sum, e) => sum + e.weight, 0);
     const event = open.find((e) => (pick -= e.weight) < 0);
@@ -334,6 +351,7 @@ export function report(eco: EconomyState): string | null {
 export function notes(eco: EconomyState, day: number, month: string): { text: string; days: number | null }[] {
   return [
     ...eco.events.map((e) => ({ text: EVENT[e.id]?.note ?? e.id, days: e.until - day })),
+    ...eco.edicts.map((e) => ({ text: e.note, days: e.until - day })),
     ...seasons(month).map((s) => ({ text: s.note, days: null })),
   ];
 }
@@ -348,6 +366,9 @@ export function reasons(eco: EconomyState, id: GoodId, month: string): string[] 
   for (const running of eco.events) {
     const event = EVENT[running.id];
     if (event && (event.demand?.[id] !== undefined || supplying.some((s) => event.supply?.[s] !== undefined))) out.push(event.note);
+  }
+  for (const edict of eco.edicts) {
+    if (edict.demand?.[id] !== undefined || supplying.some((s) => edict.supply?.[s] !== undefined)) out.push(edict.note);
   }
   return out;
 }

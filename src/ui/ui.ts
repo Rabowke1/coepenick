@@ -10,17 +10,22 @@ import { GOOD, GOODS, RECIPE, RECIPES, weightOf, type Amounts, type GoodId, type
 import * as economy from '../sim/economy.ts';
 import * as market from '../sim/market.ts';
 import {
-  CART_CAPACITY, CATEGORIES, FINANCE_DAYS, HIRE, MARKET_CLOSE, MARKET_OPEN, POLICIES, SHOP_CLOSE, SHOP_GOODS, SHOP_OPEN,
+  CART_CAPACITY, CATEGORIES, DONATION, FINANCE_DAYS, HIRE, MARKET_CLOSE, MARKET_OPEN, POLICIES, SHOP_CLOSE, SHOP_GOODS, SHOP_OPEN,
   TICKS_PER_DAY, WORK_SHIFTS, clockOf, dateOf, isWorkTime, type Booking, type DayBook, type Game, type PricePolicy, type TripPhase,
 } from '../sim/game.ts';
 import { FITTING, FITTINGS, ROMAN, STAGES, type Cost, type FittingId } from '../sim/workshop.ts';
+import {
+  EDICTS, GRAB, NOTICE_DAYS, OFFICE, OFFICES, PERSON, PERSONS, PLAYER, POWERS, SPONSOR_FAVOUR, voters, withArticle,
+  type PowerId,
+} from '../sim/politics.ts';
 import { icon } from './icons.ts';
 import './style.css';
 
-export type Place = 'tischlerei' | 'markt' | 'finanzen';
+export type Place = 'tischlerei' | 'markt' | 'finanzen' | 'rathaus';
 /** Schilder in der Szene: die Gebäude und der Karren */
 export type Anchor = Place | 'karren';
 type Tab = 'auftraege' | 'lager' | 'gesinde' | 'karren' | 'ausbau';
+type HallTab = 'aemter' | 'rat' | 'amt';
 type Value = string | number | boolean;
 
 export interface Host {
@@ -55,6 +60,17 @@ const TABS: [Tab, string, string][] = [
   ['karren', 'karren', 'Karren'],
   ['ausbau', 'ausbau', 'Ausbau'],
 ];
+const HALL_TABS: [HallTab, string, string][] = [
+  ['aemter', 'siegel', 'Ämter und Wahlen'],
+  ['rat', 'person', 'Der Rat'],
+  ['amt', 'rathaus', 'Dein Amt'],
+];
+const POWER_ICONS: Record<PowerId, string> = {
+  auftrag: 'buch', marktschau: 'markt', antrag: 'glocke', steuerpruefung: 'waage', griff: 'muenze', buecher: 'buch', anklage: 'waage',
+};
+/** Gunst in Worten */
+const favourWord = (n: number) => (n <= -50 ? 'feindselig' : n <= -15 ? 'kühl' : n < 15 ? 'abwartend' : n < 45 ? 'gewogen' : 'ergeben');
+const signed = (n: number) => `${n > 0 ? '+' : n < 0 ? '−' : '±'}${Math.abs(Math.round(n))}`;
 /** Arbeitsstunden an einem Tag (zwei Schichten) – für die Bauzeit in Arbeitstagen */
 const WORK_HOURS_PER_DAY = WORK_SHIFTS.reduce((sum, [from, to]) => sum + to - from, 0);
 const ROLE_NAMES: Record<string, string> = { geselle: 'Geselle', lehrling: 'Lehrling', knecht: 'Knecht' };
@@ -95,6 +111,7 @@ export class Interface {
   private toast: HTMLElement;
   private panel: Place | null = null;
   private tab: Tab = 'auftraege';
+  private hallTab: HallTab = 'aemter';
   private plan = { sell: {} as Amounts, buy: {} as Amounts, daily: false };
   /** im Marktfenster aufgeklappte Ware */
   private good: GoodId | null = null;
@@ -117,10 +134,12 @@ export class Interface {
         <button class="schild holz" data-anchor="tischlerei" data-do="open" data-arg="tischlerei" data-on="open.tischlerei" data-tip="ws.tip">
           ${icon('hobel')}Tischlerei<span class="warnung" data-hide="ws.ok">!</span><small data-t="ws.short" data-hide="ws.ok"></small></button>
         <button class="schild holz" data-anchor="markt" data-do="open" data-arg="markt" data-on="open.markt">${icon('markt')}Markt</button>
+        <button class="schild holz" data-anchor="rathaus" data-do="open" data-arg="rathaus" data-on="open.rathaus" data-tip="rh.tip">
+          ${icon('rathaus')}Rathaus<small data-t="rh.short" data-hide="rh.quiet"></small></button>
         <button class="schild holz fuhre" data-anchor="karren" data-do="cart-order" title="Befehle für den Karren">${icon('karren')}<span data-t="cs.text"></span></button>
       </div>
       <header class="leiste holz">
-        <div class="wappen"><span class="name">Coepenick</span><span class="unter">Tischlerei an der Langen Gasse</span></div>
+        <div class="wappen"><span class="name">Coepenick</span><span class="unter" data-t="title.sub"></span></div>
         <div class="mitte">
           <div class="tafel pergament" title="Tageszeit">
             <div class="sonnenuhr"><div class="scheibe" data-rot="dial"></div></div>
@@ -152,6 +171,9 @@ export class Interface {
             <div class="text"><b>Karren</b><small data-t="ov.cart"></small><small data-t="ov.cargo" data-hide="ov.nocargo"></small>
               <div class="balken" data-hide="ov.notrip"><i data-w="ov.progress"></i></div></div>
             <button class="klein" data-do="cart-follow" data-on="ov.follow" title="Kamera folgt dem Karren" aria-label="Kamera folgt dem Karren">${icon('auge')}</button></li>
+          <li data-do="open" data-arg="rathaus" title="Rathaus zeigen und öffnen">${icon('rathaus')}
+            <div class="text"><b>Rathaus</b><small data-t="ov.amt"></small><small data-t="ov.rat" data-hide="ov.norat"></small></div>
+            <span class="warnung" data-hide="ov.noalarm">!</span></li>
         </ul>
       </aside>
       <aside class="chronik pergament">
@@ -244,6 +266,7 @@ export class Interface {
       this.panel === 'markt'
         ? [this.good, game.month, s.economy.events.map((e) => e.id).join(','), GOODS.map((g) => Math.round(this.mid(game, g.id) * 4)).join(',')].join(';')
         : this.panel === 'finanzen' ? [this.period, game.day, s.finance.journal.length, s.finance.journal[s.finance.journal.length - 1]?.tick].join(';')
+        : this.panel === 'rathaus' ? this.hallKey(game)
         : '',
     ].join('|');
     if (structure !== this.structure) {
@@ -251,7 +274,7 @@ export class Interface {
       const scroll = this.window.querySelector('.blatt')?.scrollTop ?? 0;
       this.window.hidden = this.panel === null;
       this.window.innerHTML = this.panel === 'tischlerei' ? this.workshop(game) : this.panel === 'markt' ? this.marketplace(game)
-        : this.panel === 'finanzen' ? this.finances(game) : '';
+        : this.panel === 'finanzen' ? this.finances(game) : this.panel === 'rathaus' ? this.townHall(game) : '';
       const sheet = this.window.querySelector('.blatt');
       if (sheet) sheet.scrollTop = scroll;
       this.collect();
@@ -379,6 +402,29 @@ export class Interface {
         break;
       }
       case 'daily-cancel': game.cancelDaily(); break;
+
+      case 'hall-tab': this.hallTab = arg as HallTab; break;
+      case 'apply': this.report(game.apply(Number(arg))); break;
+      case 'withdraw': game.withdraw(Number(arg)); break;
+      case 'donate': this.report(game.donate()); break;
+      case 'talk': this.report(game.talk(arg)); break;
+      case 'gift': this.report(game.gift(arg)); break;
+      case 'present': this.report(game.present(arg)); break;
+      case 'deliver': this.report(game.deliver()); break;
+      case 'inspect': this.report(game.inspect()); break;
+      case 'propose': this.report(game.propose(arg)); break;
+      case 'audit': this.report(game.audit()); break;
+      case 'embezzle': this.report(game.embezzle(Number(arg))); break;
+      case 'cook': this.report(game.cookBooks()); break;
+      case 'accuse':
+        if (this.armedRemoval?.id === `anklage:${arg}` && performance.now() < this.armedRemoval.until) {
+          this.armedRemoval = null;
+          this.report(game.accuse(arg));
+        } else {
+          this.armedRemoval = { id: `anklage:${arg}`, until: performance.now() + 4000 };
+          this.flash(`Noch einmal klicken, um ${PERSON[arg].name} anzuklagen – die Aussicht steht bei ${Math.round(game.accuseChance(arg) * 100)} %.`);
+        }
+        break;
     }
   }
 
@@ -403,6 +449,8 @@ export class Interface {
       'open.tischlerei': this.panel === 'tischlerei',
       'open.markt': this.panel === 'markt',
       'open.finanzen': this.panel === 'finanzen',
+      'open.rathaus': this.panel === 'rathaus',
+      'title.sub': `Tischlerei an der Langen Gasse${game.office ? ` · ${game.office.name}` : ''}`,
       'sleep.off': !game.canSleep,
       'sleep.tip': game.canSleep ? 'Bis zum nächsten Morgen (N)' : `Bis zum Morgen springen geht nach Ladenschluss (ab ${SHOP_CLOSE} Uhr)`,
       'sleep.auto': this.host.autoSleep(),
@@ -412,6 +460,8 @@ export class Interface {
     this.overviewValues(game, v);
     if (this.panel === 'markt') this.marketValues(game, v);
     if (this.panel === 'finanzen') this.financeValues(game, v);
+    this.hallSummary(game, v);
+    if (this.panel === 'rathaus') this.hallValues(game, v);
     if (this.panel === 'tischlerei') {
       for (const [tab] of TABS) v[`tab.${tab}`] = this.tab === tab;
       if (this.tab === 'auftraege') this.orderValues(game, v);
@@ -831,6 +881,260 @@ export class Interface {
       <ul class="liste">${rows}</ul>
       <h3>Buchungen</h3>
       <ul class="liste buchungen">${journal}</ul></div>`);
+  }
+
+  // ------------------------------------------------------------ Rathaus
+
+  /** Gliederung des Rathausfensters: ändert sie sich, wird das Fenster neu geschrieben. */
+  private hallKey(game: Game): string {
+    const p = game.state.politics;
+    return [
+      this.hallTab, game.day, game.tier, p.bankrupt,
+      p.seats.map((seat) => `${seat.holder}:${seat.applied}:${seat.election}`).join(','),
+      p.contract ? `${p.contract.until}:${p.contract.pay}` : '',
+      game.state.economy.edicts.map((e) => e.id).join(','),
+      p.persons.map((x) => `${x.wish}:${x.away}`).join(','),
+      p.ballots.length, p.ballots[p.ballots.length - 1]?.day,
+    ].join(';');
+  }
+
+  /** Schild, Kopfzeile und Übersicht: Amt, Bewerbung, Auftrag */
+  private hallSummary(game: Game, v: Record<string, Value>): void {
+    const p = game.state.politics;
+    const office = game.office;
+    const today = game.electionsToday;
+    const rep = Math.floor(p.reputation);
+    v['ov.amt'] = office ? `${office.name} · Ansehen ${rep}` : `ohne Amt · Ansehen ${rep}`;
+    const applied = p.seats.findIndex((seat) => seat.applied);
+    const contract = p.contract;
+    const when = (day: number) => (day === game.day ? 'heute' : day === game.day + 1 ? 'morgen' : `in ${day - game.day} Tagen`);
+    v['ov.rat'] = applied >= 0 ? `Bewerbung: ${OFFICE[p.seats[applied].office].name} · Wahl ${when(p.seats[applied].election)}`
+      : contract ? `Auftrag der Stadt: ${listing(contract.goods)} · bis ${dateOf(contract.until).replace(/ \d+$/, '')}`
+      : game.day < p.ban ? `Amtsverbot noch ${p.ban - game.day} Tage` : '';
+    v['ov.norat'] = v['ov.rat'] === '';
+    v['ov.noalarm'] = !((contract && contract.until - game.day <= 1) || p.suspicion >= 60);
+    v['rh.short'] = today.length > 0 && game.hours < 11 ? 'Wahl heute' : contract ? 'Auftrag' : '';
+    v['rh.quiet'] = v['rh.short'] === '';
+    v['rh.tip'] = today.length > 0 ? `Heute um 10 Uhr wählt der Rat: ${today.map((i) => OFFICE[p.seats[i].office].name).join(', ')}` : 'Rathaus öffnen';
+  }
+
+  private hallValues(game: Game, v: Record<string, Value>): void {
+    const p = game.state.politics;
+    const day = game.day;
+    for (const [tab] of HALL_TABS) v[`ht.${tab}`] = this.hallTab === tab;
+    const office = game.office;
+    v['r.rep'] = `${Math.floor(p.reputation)} / 100`;
+    v['r.rep.fill'] = p.reputation;
+    const seat = game.seatIndex >= 0 ? p.seats[game.seatIndex] : null;
+    v['r.office'] = office && seat
+      ? `Du bist ${office.name}. Die Amtszeit endet mit der Wahl am ${dateOf(seat.election).replace(/ \d+$/, '')}; dann stellst du dich der Wiederwahl.`
+      : p.highest > 0 ? 'Du bekleidest gerade kein Amt.' : 'Du bekleidest noch kein Amt. Der Weg in den Rat beginnt beim Brunnenmeister.';
+    v['r.ban'] = day < p.ban ? `Amtsverbot: Noch ${p.ban - day} Tage darfst du dich um kein Amt bewerben.` : '';
+    v['r.noban'] = day >= p.ban;
+    v['r.donate.off'] = p.donated === day || game.state.money < DONATION;
+
+    p.seats.forEach((seat, i) => {
+      const left = seat.election - day;
+      v[`r.seat.when.${i}`] = left === 0 ? (game.hours < 10 ? 'Wahl heute um 10 Uhr' : 'Heute gewählt')
+        : `Wahl am ${dateOf(seat.election).replace(/ \d+$/, '')} (in ${left} ${left === 1 ? 'Tag' : 'Tagen'})${left > NOTICE_DAYS ? ` · Bewerbung ab ${NOTICE_DAYS} Tage vorher` : ' · ausgeschrieben'}`;
+      const error = game.canApply(i);
+      v[`r.apply.off.${i}`] = error !== null;
+      v[`r.apply.tip.${i}`] = error ?? `Bewerbung einreichen (${OFFICE[seat.office].fee} Gr. Gebühr)`;
+      v[`r.seat.note.${i}`] = seat.applied || seat.holder === PLAYER ? '' : error && !/erst .* ausgeschrieben|vorbei/.test(error) ? error : '';
+      v[`r.seat.tone.${i}`] = 'schlecht';
+      if (seat.applied || seat.holder === PLAYER) {
+        const forecast = game.forecast(i);
+        let yes = seat.holder === PLAYER || voters(p).includes(PLAYER) ? 1 : 0;
+        let no = 0;
+        for (const lean of forecast) {
+          const mine = lean.choice === PLAYER;
+          const sure = lean.margin >= 8;
+          if (mine && sure) yes++;
+          if (!mine && sure) no++;
+          v[`r.vote.class.${i}.${lean.voter}`] = `stimme ${sure ? (mine ? 'fuer' : 'gegen') : 'offen'}`;
+          v[`r.vote.tip.${i}.${lean.voter}`] = sure
+            ? `${PERSON[lean.voter].name} stimmt ${mine ? 'für dich' : `für ${game.nameOf(lean.choice)}`}`
+            : `${PERSON[lean.voter].name} schwankt (neigt zu ${mine ? 'dir' : game.nameOf(lean.choice)})`;
+        }
+        v[`r.vote.sum.${i}`] = `Gegenwärtig: ${yes} sicher für dich, ${no} dagegen, ${forecast.length + (voters(p).includes(PLAYER) ? 1 : 0) - yes - no} unentschieden.`;
+      }
+    });
+
+    for (const def of PERSONS) {
+      const person = game.person(def.id);
+      const held = game.officeOf(def.id);
+      const council = held?.council ? ' · Stimme im Rat' : '';
+      v[`r.p.office.${def.id}`] = person.away >= day
+        ? (def.id === 'wolter' && p.bankrupt !== null ? 'bankrott, ohne Amt' : `meidet die Stadt noch ${person.away - day + 1} Tage`)
+        : `${held ? held.name : 'ohne Amt'}${council} · Ansehen ${Math.round(person.standing)}`;
+      v[`r.p.favour.${def.id}`] = `${favourWord(person.favour)} (${signed(person.favour)})`;
+      v[`r.p.fill.${def.id}`] = (person.favour + 100) / 2;
+      v[`r.p.tone.${def.id}`] = `skala ${person.favour >= 15 ? 'gut' : person.favour <= -15 ? 'schlecht' : ''}`;
+      const stock = game.state.storage[person.wish];
+      v[`r.p.wish.${def.id}`] = `Wünscht sich ${withArticle(person.wish)} – ${stock > 0 ? `${stock} im Lager` : 'nicht im Lager'}`;
+      const blocked = game.courtBlocked(def.id);
+      v[`r.p.off.${def.id}`] = blocked !== null;
+      v[`r.p.tip.${def.id}`] = blocked ?? 'Ein Gespräch: kostet nichts, bringt etwas Gunst';
+      v[`r.p.gift.${def.id}`] = `${game.giftCost(def.id)} Gr. schenken`;
+      v[`r.p.giftoff.${def.id}`] = blocked !== null || game.state.money < game.giftCost(def.id);
+      v[`r.p.presentoff.${def.id}`] = blocked !== null || stock < 1;
+      v[`r.p.presenttip.${def.id}`] = blocked ?? (stock < 1 ? `Erst muss ${withArticle(person.wish)} im Lager liegen` : `${GOOD[person.wish].name} aus dem Lager schenken – gewinnt viel Gunst`);
+    }
+    const sponsor = game.sponsor();
+    v['r.sponsor'] = sponsor ? `${PERSON[sponsor].name} würde für eine Bewerbung in den Rat bürgen.` : `Noch bürgt niemand im Rat für dich (es braucht Gunst ab ${SPONSOR_FAVOUR}).`;
+
+    v['r.treasury'] = `${number(p.treasury)} Groschen`;
+    v['r.susp'] = p.suspicion;
+    v['r.susp.text'] = p.suspicion < 1 ? 'keiner' : p.suspicion < 30 ? 'gering' : p.suspicion < 60 ? 'wächst' : 'groß';
+    v['r.nosusp'] = p.suspicion < 1 && game.tier < 4;
+    v['r.deliver.off'] = !p.contract || GOODS.some((g) => (p.contract!.goods[g.id] ?? 0) > game.state.storage[g.id]);
+    v['r.contract.stock'] = p.contract ? `Im Lager: ${GOODS.filter((g) => p.contract!.goods[g.id]).map((g) => `${game.state.storage[g.id]} von ${p.contract!.goods[g.id]} ${g.name}`).join(', ')}` : '';
+    for (const power of POWERS) {
+      const blocked = game.powerBlocked(power.id);
+      v[`r.pw.off.${power.id}`] = blocked !== null;
+      v[`r.pw.note.${power.id}`] = power.tier > game.tier ? '' : blocked ?? 'bereit';
+      v[`r.pw.tone.${power.id}`] = blocked ? 'schlecht' : 'gut';
+    }
+    for (const edict of EDICTS) {
+      const running = game.state.economy.edicts.some((e) => e.id === edict.id);
+      v[`r.edict.off.${edict.id}`] = game.powerBlocked('antrag') !== null || running || p.treasury < edict.cost;
+    }
+    for (const id of game.accusable) v[`r.acc.${id}`] = `${Math.round(game.accuseChance(id) * 100)} %`;
+    v['r.ruin'] = p.ruin;
+    v['r.ruin.text'] = p.bankrupt !== null ? 'bankrott – die Werkstatt steht leer'
+      : p.ruin < 25 ? 'solide' : p.ruin < 50 ? 'angespannt' : p.ruin < 80 ? 'verschuldet' : 'am Abgrund';
+  }
+
+  private townHall(game: Game): string {
+    const tabs = HALL_TABS.map(([tab, image, label]) =>
+      `<button data-do="hall-tab" data-arg="${tab}" data-on="ht.${tab}">${icon(image)}${label}</button>`).join('');
+    const sheet = { aemter: () => this.offices(game), rat: () => this.councilSheet(game), amt: () => this.officeSheet(game) }[this.hallTab]();
+    return this.frame('Rathaus', 'Ämter, Rat und Stadtkasse', `<nav class="reiter">${tabs}</nav><div class="blatt">${sheet}</div>`);
+  }
+
+  private offices(game: Game): string {
+    const p = game.state.politics;
+    const rows = p.seats.map((seat, i) => {
+      const office = OFFICE[seat.office];
+      const mine = seat.holder === PLAYER;
+      const holder = seat.holder === null ? 'verwaist' : mine ? 'du' : `${PERSON[seat.holder].name}, ${PERSON[seat.holder].trade}`;
+      const candidates = game.candidates(i).filter((c) => c !== seat.holder && c !== PLAYER);
+      const votes = seat.applied || mine ? `<div class="stimmen">${game.forecast(i).map((lean) =>
+        `<span data-class="r.vote.class.${i}.${lean.voter}" data-tip="r.vote.tip.${i}.${lean.voter}">${PERSON[lean.voter].name.split(' ')[1]}</span>`).join('')}</div>
+        <small data-t="r.vote.sum.${i}"></small>` : '';
+      const action = mine ? '<span class="marke">dein Amt</span>'
+        : seat.applied ? `<button class="knopf blass" data-do="withdraw" data-arg="${i}" title="Die Gebühr ist verloren">zurückziehen</button>`
+        : `<button class="knopf" data-do="apply" data-arg="${i}" data-off="r.apply.off.${i}" data-tip="r.apply.tip.${i}">bewerben</button>`;
+      return `<li class="${mine ? 'eigen' : seat.applied ? 'beworben' : ''}">${icon('siegel')}
+        <div class="text"><b>${office.name} <em>${holder}</em></b>
+          <small>${office.duty[0].toUpperCase()}${office.duty.slice(1)}.</small>
+          <small>Stufe ${ROMAN[office.tier]} · ab Ansehen ${office.minRep} · Gebühr ${office.fee} Gr. · Sold ${office.salary} Gr. am Tag</small>
+          <small data-t="r.seat.when.${i}"></small>
+          ${candidates.length > 0 ? `<small>Herausforderer: ${candidates.map((c) => PERSON[c].name).join(', ')}</small>` : ''}
+          ${seat.applied ? '<small class="gut">Deine Bewerbung liegt vor.</small>' : ''}
+          ${votes}
+          <small data-t="r.seat.note.${i}" data-class="r.seat.tone.${i}"></small></div>
+        ${action}</li>`;
+    }).join('');
+    const ballots = [...p.ballots].reverse().slice(0, 4).map((b) => {
+      const tally = Object.entries(b.votes).sort((x, y) => y[1] - x[1]).map(([c, n]) => `${game.nameOf(c)} ${n}`).join(', ');
+      return `<li><div class="text"><b>${OFFICE[b.office].name}: ${b.winner === PLAYER ? 'du' : PERSON[b.winner].name}</b>
+        <small>${dateOf(b.day).replace(/ \d+$/, '')} · ${tally}</small></div></li>`;
+    }).join('');
+    return `
+      <div class="mass"><span>Ansehen</span><div class="balken gruen"><i data-w="r.rep.fill"></i></div><span data-t="r.rep"></span></div>
+      <p data-t="r.office"></p>
+      <p class="hinweis schlecht" data-t="r.ban" data-hide="r.noban"></p>
+      <div class="fuss"><p class="hinweis" style="flex:1">Eine Stiftung ans Heilig-Geist-Spital (${DONATION} Gr.) mehrt dein Ansehen, einmal am Tag.</p>
+        <button class="knopf" data-do="donate" data-off="r.donate.off">Stiften</button></div>
+      <h3>Ämter der Stadt</h3>
+      <ul class="liste aemter">${rows}</ul>
+      <p class="hinweis">Jedes Amt wird ${NOTICE_DAYS} Tage vor der Wahl ausgeschrieben. Gewählt wird um 10 Uhr im Rathaus: Jedes Ratsmitglied stimmt für den, den es am meisten schätzt. Wer höher hinaus will, muss sich im Amt darunter bewährt haben; für einen Sitz im Rat braucht es zudem einen Fürsprecher.</p>
+      ${ballots ? `<h3>Letzte Wahlen</h3><ul class="liste">${ballots}</ul>` : ''}`;
+  }
+
+  private councilSheet(game: Game): string {
+    const rows = PERSONS.map((def) => {
+      const greed = def.greed < 0.2 ? 'gilt als unbestechlich' : def.greed > 0.65 ? 'gilt als käuflich' : def.greed > 0.4 ? 'nimmt gern ein Geschenk' : 'ziert sich bei Geld';
+      return `<li class="ratsmann">${icon('person')}
+        <div class="text"><b>${def.name} <em>${def.trade}</em></b>
+          <small data-t="r.p.office.${def.id}"></small>
+          <div class="gunst"><span>Gunst</span><div data-class="r.p.tone.${def.id}"><i data-w="r.p.fill.${def.id}"></i></div><span data-t="r.p.favour.${def.id}"></span></div>
+          <small data-t="r.p.wish.${def.id}"></small><small>${greed[0].toUpperCase()}${greed.slice(1)}.</small></div>
+        <div class="knoepfe">
+          <button class="knopf blass" data-do="talk" data-arg="${def.id}" data-off="r.p.off.${def.id}" data-tip="r.p.tip.${def.id}">Gespräch</button>
+          <button class="knopf" data-do="gift" data-arg="${def.id}" data-off="r.p.giftoff.${def.id}" data-t="r.p.gift.${def.id}" title="Geld bewegt die Käuflichen – und kränkt die Ehrlichen"></button>
+          <button class="knopf" data-do="present" data-arg="${def.id}" data-off="r.p.presentoff.${def.id}" data-tip="r.p.presenttip.${def.id}">Wunsch erfüllen</button>
+        </div></li>`;
+    }).join('');
+    return `
+      <p>Fünf Ratsmitglieder wählen die Ämter: der Bürgermeister, der Kämmerer und drei Ratsherren. Wer ihre Gunst hat, wird gewählt. Am Tag nimmst du dir für jeden einmal Zeit.</p>
+      <p class="hinweis" data-t="r.sponsor"></p>
+      <ul class="liste">${rows}</ul>
+      <p class="hinweis">Gespräche kosten nichts und bringen wenig. Geld wirkt, je käuflicher einer ist – aber es kann ruchbar werden. Am meisten freut ein Stück aus deiner Werkstatt, das sich jemand wünscht. Die Gunst verblasst mit der Zeit.</p>`;
+  }
+
+  private officeSheet(game: Game): string {
+    const p = game.state.politics;
+    const tier = game.tier;
+    const office = game.office;
+    const contract = p.contract;
+    const order = contract ? `<div class="angebot">${icon('buch')}
+        <div class="text"><b>${listing(contract.goods)}</b><small>${contract.text[0].toUpperCase()}${contract.text.slice(1)} · zu liefern bis zum ${dateOf(contract.until).replace(/ \d+$/, '')}</small>
+          <small>Die Stadt zahlt ${number(contract.pay)} Gr.</small><small data-t="r.contract.stock"></small></div>
+        <button class="knopf siegel" data-do="deliver" data-off="r.deliver.off">Liefern</button></div>`
+      : `<p class="hinweis">${tier > 0 ? 'Gerade liegt keine Bestellung der Stadt vor. Alle paar Tage bestellt sie wieder bei dir.' : 'Wer ein Amt bekleidet, bekommt Aufträge der Stadt.'}</p>`;
+
+    const action = (id: PowerId): string => {
+      switch (id) {
+        case 'marktschau': return `<button class="knopf" data-do="inspect" data-off="r.pw.off.marktschau">Marktschau halten</button>`;
+        case 'steuerpruefung': return `<button class="knopf" data-do="audit" data-off="r.pw.off.steuerpruefung">Prüfen lassen</button>`;
+        case 'buecher': return `<button class="knopf" data-do="cook" data-off="r.pw.off.buecher">40 Gr. zahlen</button>`;
+        case 'griff': return `<div class="knoepfe">${GRAB.map((n) => `<button class="knopf" data-do="embezzle" data-arg="${n}" data-off="r.pw.off.griff">${n} Gr.</button>`).join('')}</div>`;
+        default: return '';
+      }
+    };
+    const extra = (id: PowerId): string => {
+      if (id === 'antrag' && tier >= 3) {
+        return EDICTS.map((edict) => `<div class="beschluss"><div><b>${edict.name}</b><small>${edict.text} Gilt ${edict.days} Tage.</small></div>
+          <button class="knopf" data-do="propose" data-arg="${edict.id}" data-off="r.edict.off.${edict.id}">${tier >= 5 ? 'erlassen' : 'einbringen'}</button></div>`).join('');
+      }
+      if (id === 'anklage' && tier >= 5) {
+        return game.accusable.map((who) => `<div class="beschluss"><div><b>${PERSON[who].name}</b><small>${game.officeOf(who)!.name} · Aussicht <span data-t="r.acc.${who}"></span></small></div>
+          <button class="knopf" data-do="accuse" data-arg="${who}" data-off="r.pw.off.anklage">anklagen</button></div>`).join('');
+      }
+      return '';
+    };
+    const powers = POWERS.filter((power) => power.id !== 'auftrag').map((power) => {
+      const locked = power.tier > tier;
+      const holder = OFFICES.find((o) => o.tier === power.tier)!;
+      return `<li class="befugnis${locked ? ' zu' : ''}">${icon(POWER_ICONS[power.id])}
+        <div class="text"><b>${power.name}</b><small>${power.text}</small>
+          ${power.risk ? `<small class="schlecht">${power.risk}</small>` : ''}
+          ${locked ? `<small>ab ${holder.name}</small>` : `<small data-t="r.pw.note.${power.id}" data-class="r.pw.tone.${power.id}"></small>`}
+          ${locked ? '' : extra(power.id)}</div>
+        ${locked ? '' : action(power.id)}</li>`;
+    }).join('');
+    const perks = [
+      office ? `Sold: ${office.salary} Groschen jeden Abend.` : '',
+      tier >= 1 ? 'Aufträge der Stadt mit Aufschlag.' : '',
+      tier >= 2 ? 'Bester Platz am Markt: Dein Knecht erlöst 5 % mehr.' : '',
+      tier >= 3 ? 'Stimme im Rat bei jeder Wahl.' : '',
+      tier >= 4 ? 'Hand an der Stadtkasse.' : '',
+      tier >= 5 ? 'Beschlüsse ohne Abstimmung, Anklagen vor dem Rat.' : '',
+    ].filter(Boolean).map((t) => `<li>${t}</li>`).join('');
+    return `
+      <p>${office ? `Du bist <b>${office.name}</b>: ${office.duty}.` : 'Du bekleidest kein Amt. Was ein Amt erlaubt, steht unten – je höher, desto mehr.'}</p>
+      ${perks ? `<ul class="vorteile">${perks}</ul>` : ''}
+      <div class="mass"><span>Stadtkasse</span><b data-t="r.treasury"></b></div>
+      <div class="mass" data-hide="r.nosusp"><span>Verdacht</span><div class="balken"><i data-w="r.susp"></i></div><span data-t="r.susp.text"></span></div>
+      <h3>Auftrag der Stadt</h3>
+      ${order}
+      <h3>Befugnisse</h3>
+      <ul class="liste">${powers}</ul>
+      <h3>Konkurrenz</h3>
+      <div class="mass"><span>Wolters Lage</span><div class="balken"><i data-w="r.ruin"></i></div><span data-t="r.ruin.text"></span></div>
+      <p class="hinweis">Meister Wolter ist dein Konkurrent am Markt und sitzt im Rat. Billige Möbel von dir setzen ihm zu, Marktschau und Schoßprüfung noch mehr. Steht er am Abgrund, geht er bankrott – dann fertigt eine Weile nur noch deine Werkstatt Möbel für die Stadt.</p>`;
   }
 
   private marketplace(game: Game): string {
