@@ -33,6 +33,7 @@ Konsolenfehler) und mit automatischen Tests der Simulation:
 | Ausbau der Tischlerei: drei Stufen, neun Ausstattungen, 14 Waren, Baustelle mit Gerüst und Zimmerleuten | läuft |
 | Warenwirtschaft: Lieferanten und Nachfrage der Stadt, Konkurrenz, Jahreszeiten, Marktereignisse, Preisverlauf | läuft |
 | Laden mit Kundschaft, Kassenbuch, Nachtsprung, besser lesbare Oberfläche | läuft |
+| Einstellungen (Zeit beim Laden, Nachtsprung, Turmuhr, Kamera, Grafik, Leisten), dauerhaft im Browser | läuft |
 | Rathaus nach dem Köpenicker Vorbild mit Turmuhr; Ämter von Brunnenmeister bis Bürgermeister, Wahlen im Rat, Gunst, Beschlüsse, Stadtkasse, Anklagen, Ruin der Konkurrenz | läuft |
 | Texturen, Ton, weitere Berufe, Konkurrenzfamilien | offen |
 

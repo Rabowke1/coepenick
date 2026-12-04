@@ -99,14 +99,21 @@ fliegt sie dorthin zurück, wo sie vorher stand.
   gegen Ratsmitglieder. Wer zu gierig greift, wird bei einer Rechnungsprüfung
   ertappt, verliert das Amt und zahlt das Anderthalbfache zurück. Wird Meister
   Wolters Tischlerei ruiniert, schließt sie eine Weile – der Markt gehört dann
-  dir. Die Turmuhr zeigt die Spielzeit; am Fuß des Rathausfensters lässt sie
-  sich auf die Uhrzeit deines Rechners umstellen (dann mit Sekundenzeiger).
+  dir. Die Turmuhr zeigt die Spielzeit; am Fuß des Rathausfensters oder in
+  den Einstellungen lässt sie sich auf die Uhrzeit deines Rechners umstellen
+  (dann mit Sekundenzeiger).
 - **Übersicht** (links oben): Zustand der Werkstatt und des Karrens mit
   Ladung und Fortschritt, dein Amt und anstehende Wahlen. Das Auge heftet die Kamera an den Karren.
 - **Zeit:** Leertaste hält an, `1`, `2`, `3` wählen die Geschwindigkeit. Nachts
   ruht die Werkstatt, der Markt hat von 6 bis 19 Uhr geöffnet. Nach
   Ladenschluss springt der Mond-Knopf (oder `N`) zum nächsten Morgen um 6 Uhr;
   mit „Nachtsprung: an“ geschieht das ab 23 Uhr von selbst.
+- **Einstellungen** (Zahnrad im Kopfbalken): Zeit beim Laden (läuft oder
+  angehalten), Nachtsprung, Turmuhr, Kameraflug zu Gebäuden, Tempo beim
+  Kartenschieben, Grafik (hoch oder niedrig, wirkt nach dem Neuladen – der
+  Knopf dafür sichert vorher den Spielstand) und ob Übersicht und Chronik
+  eingeklappt sind. Sie liegen getrennt vom Spielstand im Browser und bleiben
+  über Neuladen, Neustart des Browsers und ein neues Spiel erhalten.
 - **Kamera:** `W` `A` `S` `D` oder die Pfeiltasten schieben die Karte
   (Umschalt: schneller). Linke Maustaste dreht, rechte schiebt, Mausrad zoomt.
 
@@ -118,11 +125,11 @@ Spiel beginnt neu. Über die Adresszeile:
 | Parameter | Wirkung |
 | --- | --- |
 | `?neu` | Spielstand verwerfen und neu beginnen |
-| `?zeit=19` | neues Spiel, vorgespult bis zu dieser Uhrzeit, ohne Spielstand (für Tests und Bilder) |
+| `?zeit=19` | neues Spiel, vorgespult bis zu dieser Uhrzeit, ohne Spielstand und ohne gemerkte Einstellungen (für Tests und Bilder) |
 | `?tempo=0` | Geschwindigkeit beim Start: `0` (Pause), `1`, `3`, `10` |
 | `?blick=markt` | Kamera: `markt`, `tischlerei`, `fluss`, `nordufer`, `stadt` |
 | `?auge=x,y,z&ziel=x,y,z` | freie Kameraposition |
-| `?q=niedrig` | kleinere Schattenkarte, keine Kantenglättung |
+| `?q=niedrig` | kleinere Schattenkarte, keine Kantenglättung (`?q=hoch` umgekehrt); überstimmt die Einstellung |
 
 ## Prüfen
 
@@ -172,6 +179,7 @@ assets/              Asset-Skripte (Blender-Python), Baukasten kit.py,
                      _fachwerk.py als gemeinsame Grundlage der Häuser
 public/models/       erzeugte glTF-Modelle
 src/main.js          Start, Hauptschleife, Nachbearbeitung
+src/settings.ts      Einstellungen: Grundwerte, Prüfung, Speicher im Browser
 src/sim/             Simulation ohne Three.js: Waren, Markt, Wegenetz,
                      Zeitschritt, Spielstand – mit Tests
 src/ui/              Oberfläche: Kopfbalken, Chronik, Fenster

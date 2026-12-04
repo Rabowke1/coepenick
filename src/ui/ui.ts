@@ -18,10 +18,11 @@ import {
   EDICTS, GRAB, NOTICE_DAYS, OFFICE, OFFICES, PERSON, PERSONS, PLAYER, POWERS, SPONSOR_FAVOUR, voters, withArticle,
   type PowerId,
 } from '../sim/politics.ts';
+import { CHOICES, DEFAULTS, type SettingKey, type Settings } from '../settings.ts';
 import { icon } from './icons.ts';
 import './style.css';
 
-export type Place = 'tischlerei' | 'markt' | 'finanzen' | 'rathaus';
+export type Place = 'tischlerei' | 'markt' | 'finanzen' | 'rathaus' | 'optionen';
 /** Schilder in der Szene: die Gebäude und der Karren */
 export type Anchor = Place | 'karren';
 type Tab = 'auftraege' | 'lager' | 'gesinde' | 'karren' | 'ausbau';
@@ -43,12 +44,37 @@ export interface Host {
   following(): boolean;
   /** Nacht überspringen, mit Abblende */
   sleep(): void;
-  autoSleep(): boolean;
-  setAutoSleep(on: boolean): void;
-  /** Turmuhr zeigt die Uhrzeit des Rechners statt der Spielzeit */
-  realClock(): boolean;
-  setRealClock(on: boolean): void;
+  /** Einstellungen des Spielers (Optionsfenster) */
+  settings(): Readonly<Settings>;
+  /** ändert eine Einstellung, wendet sie an und merkt sie; false, wenn sie nicht gespeichert werden konnte */
+  setSetting<K extends SettingKey>(key: K, value: Settings[K]): boolean;
+  /** ob Einstellungen in diesem Browser gemerkt werden (nicht im Probespiel mit ?zeit) */
+  remembers(): boolean;
+  /** Grafikstufe, mit der die Seite gerade läuft */
+  quality(): Settings['grafik'];
+  /** Spielstand sichern und die Seite neu laden */
+  reload(): void;
 }
+
+/** Zeilen des Optionsfensters: Einstellung, Überschrift, Erklärung, Beschriftung je Wert */
+const OPTION_GROUPS: [string, [SettingKey, string, string, Record<string, string>][]][] = [
+  ['Spiel', [
+    ['start', 'Zeit beim Laden', 'Ob das Spiel nach dem Laden gleich weiterläuft oder erst auf dich wartet.', { lauf: 'läuft', pause: 'angehalten' }],
+    ['nachtsprung', 'Nachtsprung', 'Ab 23 Uhr geht es von selbst zum nächsten Morgen, solange die Zeit läuft.', { true: 'an', false: 'aus' }],
+  ]],
+  ['Stadt', [
+    ['turmuhr', 'Turmuhr am Rathaus', 'Zeigt die Zeit in Coepenick – oder die Uhrzeit deines Rechners, dann mit Sekundenzeiger.', { spiel: 'Spielzeit', echt: 'deine Uhrzeit' }],
+  ]],
+  ['Kamera', [
+    ['kameraflug', 'Flug zum Gebäude', 'Beim Öffnen von Werkstatt, Markt oder Rathaus fliegt die Kamera hin und danach zurück.', { true: 'an', false: 'aus' }],
+    ['kameratempo', 'Karte schieben', 'Tempo für W A S D und die Pfeiltasten (Umschalt bleibt der Schnellgang).', { langsam: 'langsam', normal: 'normal', schnell: 'schnell' }],
+  ]],
+  ['Darstellung', [
+    ['grafik', 'Grafik', 'Hoch: feine Schatten und Kantenglättung. Niedrig: schont schwächere Rechner. Wirkt nach dem Neuladen.', { hoch: 'hoch', niedrig: 'niedrig' }],
+    ['uebersichtZu', 'Übersicht', 'Ob die Übersicht links oben aufgeklappt ist.', { false: 'offen', true: 'eingeklappt' }],
+    ['chronikZu', 'Chronik', 'Ob die Chronik links unten aufgeklappt ist.', { false: 'offen', true: 'eingeklappt' }],
+  ]],
+];
 
 const SPEEDS: [number, string, string][] = [
   [0, 'pause', 'Zeit anhalten (Leertaste)'],
@@ -157,6 +183,7 @@ export class Interface {
         <button class="tafel pergament kasse" data-do="open" data-arg="finanzen" data-on="open.finanzen" title="Kassenbuch öffnen">${icon('muenze')}<b data-t="money"></b><div class="zeilen"><span>Groschen</span><small data-t="wages"></small></div></button>
         <div class="menue">
           <button class="knopf blass nachtsprung" data-do="auto-sleep" data-on="sleep.auto" title="Ab 23 Uhr automatisch bis zum Morgen springen">${icon('mond')}<span data-t="sleep.auto.text"></span></button>
+          <button class="knopf einstellungen" data-do="open" data-arg="optionen" data-on="open.optionen" title="Einstellungen" aria-label="Einstellungen">${icon('zahnrad')}</button>
           <button class="knopf" data-do="save">Speichern</button>
           <button class="knopf" data-do="new">Neues Spiel</button>
         </div>
@@ -190,6 +217,8 @@ export class Interface {
     this.chronicle = this.root.querySelector('.chronik')!;
     this.window = this.root.querySelector('.fenster')!;
     this.toast = this.root.querySelector('.meldung')!;
+    this.overview.classList.toggle('zu', host.settings().uebersichtZu);
+    this.chronicle.classList.toggle('zu', host.settings().chronikZu);
     this.collect();
 
     this.root.addEventListener('click', (event) => {
@@ -270,6 +299,7 @@ export class Interface {
         ? [this.good, game.month, s.economy.events.map((e) => e.id).join(','), GOODS.map((g) => Math.round(this.mid(game, g.id) * 4)).join(',')].join(';')
         : this.panel === 'finanzen' ? [this.period, game.day, s.finance.journal.length, s.finance.journal[s.finance.journal.length - 1]?.tick].join(';')
         : this.panel === 'rathaus' ? this.hallKey(game)
+        : this.panel === 'optionen' ? this.host.settings().grafik
         : '',
     ].join('|');
     if (structure !== this.structure) {
@@ -277,7 +307,8 @@ export class Interface {
       const scroll = this.window.querySelector('.blatt')?.scrollTop ?? 0;
       this.window.hidden = this.panel === null;
       this.window.innerHTML = this.panel === 'tischlerei' ? this.workshop(game) : this.panel === 'markt' ? this.marketplace(game)
-        : this.panel === 'finanzen' ? this.finances(game) : this.panel === 'rathaus' ? this.townHall(game) : '';
+        : this.panel === 'finanzen' ? this.finances(game) : this.panel === 'rathaus' ? this.townHall(game)
+        : this.panel === 'optionen' ? this.options() : '';
       const sheet = this.window.querySelector('.blatt');
       if (sheet) sheet.scrollTop = scroll;
       this.collect();
@@ -343,11 +374,11 @@ export class Interface {
           this.flash('Noch einmal klicken, um von vorn zu beginnen – der Spielstand geht verloren.');
         }
         break;
-      case 'open': this.show(this.panel === arg ? null : (arg as Place), arg !== 'finanzen'); break;
+      case 'open': this.show(this.panel === arg ? null : (arg as Place), arg !== 'finanzen' && arg !== 'optionen'); break;
       case 'sleep': this.host.sleep(); break;
       case 'auto-sleep':
-        this.host.setAutoSleep(!this.host.autoSleep());
-        this.flash(this.host.autoSleep() ? 'Ab 23 Uhr geht es automatisch zum nächsten Morgen.' : 'Die Nacht läuft wieder in voller Länge.');
+        this.choose('nachtsprung', !this.host.settings().nachtsprung,
+          this.host.settings().nachtsprung ? 'Die Nacht läuft wieder in voller Länge.' : 'Ab 23 Uhr geht es automatisch zum nächsten Morgen.');
         break;
       case 'period': this.period = Number(arg) as 1 | 7 | 30; break;
       case 'offer': game.setOffer(arg as GoodId, !game.offered(arg as GoodId)); break;
@@ -359,10 +390,21 @@ export class Interface {
         this.show('tischlerei', false);
         break;
       case 'cart-follow': this.host.follow(!this.host.following()); break;
-      case 'overview-toggle': this.overview.classList.toggle('zu'); break;
+      case 'overview-toggle': this.choose('uebersichtZu', !this.host.settings().uebersichtZu); break;
       case 'close': this.show(null); break;
       case 'tab': this.tab = arg as Tab; break;
-      case 'log-toggle': this.chronicle.classList.toggle('zu'); break;
+      case 'log-toggle': this.choose('chronikZu', !this.host.settings().chronikZu); break;
+      case 'setting': {
+        const [key, raw] = arg.split('=') as [SettingKey, string];
+        const value = (CHOICES[key] as readonly Settings[SettingKey][] | undefined)?.find((choice) => String(choice) === raw);
+        if (value !== undefined) this.choose(key, value);
+        break;
+      }
+      case 'settings-reset':
+        for (const key of Object.keys(DEFAULTS) as SettingKey[]) this.choose(key, DEFAULTS[key]);
+        this.flash('Alle Einstellungen stehen wieder auf dem Anfang.');
+        break;
+      case 'reload': this.host.reload(); break;
 
       case 'order-add': this.report(game.addOrder(arg as RecipeId, step === 5 ? 5 : 1)); break;
 
@@ -408,8 +450,8 @@ export class Interface {
 
       case 'hall-tab': this.hallTab = arg as HallTab; break;
       case 'tower-clock':
-        this.host.setRealClock(!this.host.realClock());
-        this.flash(this.host.realClock() ? 'Die Turmuhr geht jetzt nach deiner eigenen Uhr – mit Sekundenzeiger.' : 'Die Turmuhr zeigt wieder die Zeit in Coepenick.');
+        this.choose('turmuhr', this.host.settings().turmuhr === 'echt' ? 'spiel' : 'echt',
+          this.host.settings().turmuhr === 'echt' ? 'Die Turmuhr zeigt wieder die Zeit in Coepenick.' : 'Die Turmuhr geht jetzt nach deiner eigenen Uhr – mit Sekundenzeiger.');
         break;
       case 'apply': this.report(game.apply(Number(arg))); break;
       case 'withdraw': game.withdraw(Number(arg)); break;
@@ -457,13 +499,14 @@ export class Interface {
       'open.markt': this.panel === 'markt',
       'open.finanzen': this.panel === 'finanzen',
       'open.rathaus': this.panel === 'rathaus',
+      'open.optionen': this.panel === 'optionen',
       'title.sub': `Tischlerei an der Langen Gasse${game.office ? ` · ${game.office.name}` : ''}`,
       'sleep.off': !game.canSleep,
       'sleep.tip': game.canSleep ? 'Bis zum nächsten Morgen (N)' : `Bis zum Morgen springen geht nach Ladenschluss (ab ${SHOP_CLOSE} Uhr)`,
-      'sleep.auto': this.host.autoSleep(),
-      'sleep.auto.text': this.host.autoSleep() ? 'Nachtsprung: an' : 'Nachtsprung: aus',
-      'clock.real': this.host.realClock(),
-      'clock.text': this.host.realClock() ? 'deine Uhrzeit' : 'Spielzeit',
+      'sleep.auto': this.host.settings().nachtsprung,
+      'sleep.auto.text': this.host.settings().nachtsprung ? 'Nachtsprung: an' : 'Nachtsprung: aus',
+      'clock.real': this.host.settings().turmuhr === 'echt',
+      'clock.text': this.host.settings().turmuhr === 'echt' ? 'deine Uhrzeit' : 'Spielzeit',
     };
     for (const [value] of SPEEDS) v[`speed.${value}`] = speed === value;
     this.overviewValues(game, v);
@@ -471,6 +514,7 @@ export class Interface {
     if (this.panel === 'finanzen') this.financeValues(game, v);
     this.hallSummary(game, v);
     if (this.panel === 'rathaus') this.hallValues(game, v);
+    if (this.panel === 'optionen') this.optionValues(v);
     if (this.panel === 'tischlerei') {
       for (const [tab] of TABS) v[`tab.${tab}`] = this.tab === tab;
       if (this.tab === 'auftraege') this.orderValues(game, v);
@@ -660,6 +704,41 @@ export class Interface {
   }
 
   // ------------------------------------------------------------ Aufbau
+
+  // ------------------------------------------------------------ Einstellungen
+
+  /** Ändert eine Einstellung; meldet, wenn der Browser sie nicht behalten kann. */
+  private choose<K extends SettingKey>(key: K, value: Settings[K], note?: string): void {
+    const kept = this.host.setSetting(key, value);
+    if (key === 'uebersichtZu') this.overview.classList.toggle('zu', value as boolean);
+    if (key === 'chronikZu') this.chronicle.classList.toggle('zu', value as boolean);
+    if (!kept && this.host.remembers()) this.flash('Der Browser lässt nichts speichern – die Einstellung gilt nur bis zum Schließen.');
+    else if (note) this.flash(note);
+  }
+
+  private options(): string {
+    const groups = OPTION_GROUPS.map(([title, rows]) => `<h3>${title}</h3><ul class="liste optionen">${rows.map(([key, name, text, labels]) => {
+      const buttons = (CHOICES[key] as readonly Settings[SettingKey][]).map((choice) =>
+        `<button class="klein breit" data-do="setting" data-arg="${key}=${String(choice)}" data-on="o.${key}.${String(choice)}">${labels[String(choice)]}</button>`).join('');
+      const extra = key === 'grafik' && this.host.settings().grafik !== this.host.quality()
+        ? `<small class="schlecht">Gerade läuft noch „${this.host.quality()}“.</small><button class="knopf siegel neu-laden" data-do="reload">Jetzt neu laden</button>` : '';
+      return `<li><div class="text"><b>${name}</b><small>${text}</small>${extra}</div><div class="wahl" role="group" aria-label="${name}">${buttons}</div></li>`;
+    }).join('')}</ul>`).join('');
+    const note = this.host.remembers()
+      ? 'Die Einstellungen bleiben in diesem Browser gespeichert – auch nach einem Neustart und bei einem neuen Spiel. Privates Surfen oder das Löschen der Websitedaten setzt sie zurück.'
+      : 'Im Probespiel (Adresse mit ?zeit) werden Einstellungen nicht gespeichert; sie gelten nur, bis die Seite geschlossen wird.';
+    return this.frame('Einstellungen', 'Gelten für jedes Spiel in diesem Browser', `<div class="blatt">
+      ${groups}
+      <p class="hinweis">${note}</p>
+      <div class="knoepfe"><button class="knopf blass" data-do="settings-reset">Alles zurücksetzen</button></div></div>`);
+  }
+
+  private optionValues(v: Record<string, Value>): void {
+    const settings = this.host.settings();
+    for (const key of Object.keys(CHOICES) as SettingKey[]) {
+      for (const choice of CHOICES[key]) v[`o.${key}.${String(choice)}`] = settings[key] === choice;
+    }
+  }
 
   private frame(title: string, subtitle: string, body: string): string {
     return `<header><h1>${title}</h1><small>${subtitle}</small>

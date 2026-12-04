@@ -411,3 +411,12 @@ small.gut { color: var(--gruen); font-style: italic; }
 .turmuhr { display: flex; align-items: center; gap: 8px; padding: 7px 16px 10px; border-top: 1px solid rgba(43, 29, 18, 0.25); font-size: 15px; font-style: italic; }
 .turmuhr .bild { width: 18px; height: 18px; }
 .turmuhr .knopf { margin-left: auto; font-style: normal; }
+
+/* Einstellungen: je Zeile Erklärung links, Wahlknöpfe rechts */
+.knopf.einstellungen { display: inline-flex; align-items: center; justify-content: center; padding-left: 9px; padding-right: 9px; }
+.knopf.einstellungen .bild { width: 19px; height: 19px; }
+.knopf.einstellungen[aria-pressed='true'] { filter: brightness(1.15); }
+.optionen > li { align-items: flex-start; padding: 8px 0; }
+.optionen .text small { margin-top: 2px; }
+.optionen .wahl { display: flex; gap: 4px; flex-shrink: 0; padding-top: 2px; }
+.optionen .neu-laden { align-self: flex-start; margin-top: 6px; }

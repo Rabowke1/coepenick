@@ -8,6 +8,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { Game, TICKS_PER_DAY, TICKS_PER_HOUR } from './sim/game.ts';
+import { loadSettings, PAN_FACTOR, saveSettings } from './settings.ts';
 import { Interface } from './ui/ui.ts';
 import { createAgents } from './world/agents.js';
 import { createRouteOverlay } from './world/routes.js';
@@ -19,9 +20,22 @@ import { River } from './world/water.js';
 // Maus: Kamera drehen (links), schieben (rechts), zoomen (Rad) · WASD oder Pfeiltasten: Karte bewegen (Umschalt: schnell)
 // Adresszeile: ?zeit=19.5 (neues Spiel, vorgespult bis zu dieser Uhrzeit, ohne Spielstand)
 //              ?tempo=0|1|3|10 (Geschwindigkeit, 0 = Pause) · ?neu (Spielstand verwerfen)
-//              ?blick=markt|tischlerei|fluss|nordufer|stadt · ?q=niedrig (halbe Schattenkarte, Pixelverhältnis 1)
+//              ?blick=markt|tischlerei|fluss|nordufer|stadt · ?q=niedrig|hoch (Grafik, sonst wie eingestellt)
 const params = new URLSearchParams(location.search);
-const lowQuality = params.get('q') === 'niedrig';
+// Mit ?zeit läuft ein Probespiel: kein Spielstand, keine gemerkten Einstellungen
+const persistent = !params.has('zeit');
+function browserStore() {
+  try {
+    return window.localStorage;
+  } catch {
+    return null; // Speicher gesperrt (etwa in manchen eingebetteten Seiten)
+  }
+}
+const store = persistent ? browserStore() : null;
+// Einstellungen (Optionsfenster) liegen getrennt vom Spielstand und bleiben über Neustarts erhalten
+const settings = loadSettings(store);
+const quality = params.has('q') ? (params.get('q') === 'niedrig' ? 'niedrig' : 'hoch') : settings.grafik;
+const lowQuality = quality === 'niedrig';
 const pixelRatio = lowQuality ? 1 : Math.min(window.devicePixelRatio, 2);
 
 // Ladebildschirm (steht fertig in index.html): Fortschritt 0..1 und eine Zeile Text
@@ -126,8 +140,7 @@ resize();
 const SAVE_KEY = 'coepenick.spielstand.1';
 const TICKS_PER_SECOND = TICKS_PER_HOUR / 30;
 const MAX_TICKS_PER_FRAME = 90;
-const persistent = !params.has('zeit');
-let speed = Number(params.get('tempo') ?? 1);
+let speed = Number(params.get('tempo') ?? (settings.start === 'pause' ? 0 : 1));
 let pending = 0; // angefangener Zeitschritt
 let game = null;
 let agents = null;
@@ -137,13 +150,8 @@ let framesReady = 0; // gezeichnete Bilder mit fertiger Stadt, danach fällt der
 const routes = createRouteOverlay(scene);
 
 // Nachtsprung: Abblenden, die Nacht durchrechnen, am Morgen wieder aufblenden.
-// Automatisch ab 23 Uhr, solange die Zeit läuft (abschaltbar, wird gemerkt).
-const SLEEP_KEY = 'coepenick.nachtsprung';
-let autoSleep = persistent && localStorage.getItem(SLEEP_KEY) !== 'aus';
+// Automatisch ab 23 Uhr, solange die Zeit läuft (abschaltbar in den Einstellungen).
 let sleeping = false;
-// Turmuhr: Spielzeit oder (als Spielerei) die Uhrzeit deines Rechners; wird gemerkt
-const CLOCK_KEY = 'coepenick.turmuhr';
-let realClock = persistent && localStorage.getItem(CLOCK_KEY) === 'echt';
 const veil = document.createElement('div');
 veil.className = 'nachtschleier';
 veil.innerHTML = '<span>Die Nacht vergeht …</span>';
@@ -166,16 +174,21 @@ function sleep() {
 }
 
 function save() {
-  if (!persistent || !game) return;
+  if (!store || !game) return;
   try {
-    localStorage.setItem(SAVE_KEY, game.serialize());
+    store.setItem(SAVE_KEY, game.serialize());
   } catch {
     // voller oder gesperrter Speicher: Das Spiel läuft ohne Spielstand weiter
   }
 }
 
 function startGame(fresh) {
-  const stored = fresh || !persistent ? null : localStorage.getItem(SAVE_KEY);
+  let stored = null;
+  try {
+    stored = fresh || !store ? null : store.getItem(SAVE_KEY);
+  } catch {
+    stored = null;
+  }
   game = (stored && Game.load(town.layout, stored)) || Game.create(town.layout);
   if (params.has('zeit')) {
     const target = Math.round(Number(params.get('zeit')) * TICKS_PER_HOUR) % TICKS_PER_DAY;
@@ -203,6 +216,7 @@ function flyTo(eye, target) {
   };
 }
 function focus(place) {
+  if (!settings.kameraflug || !FOCUS[place]) return;
   following = false;
   homeView ??= { eye: camera.position.clone(), target: controls.target.clone() };
   const [to, at] = FOCUS[place];
@@ -274,7 +288,7 @@ function panByKeys(dt) {
   // Die Querachse der Kamera liegt immer waagerecht; „vorwärts" steht senkrecht dazu auf dem Boden
   sideways.setFromMatrixColumn(camera.matrixWorld, 0).setY(0).normalize();
   ahead.set(sideways.z, 0, -sideways.x);
-  const speed = (10 + camera.position.distanceTo(controls.target) * 0.8) * (hurry ? 2.5 : 1);
+  const speed = (10 + camera.position.distanceTo(controls.target) * 0.8) * (hurry ? 2.5 : 1) * PAN_FACTOR[settings.kameratempo];
   shift.set(0, 0, 0).addScaledVector(sideways, right).addScaledVector(ahead, forward).normalize().multiplyScalar(speed * dt);
   const x = THREE.MathUtils.clamp(controls.target.x + shift.x, -PAN_LIMIT.x, PAN_LIMIT.x);
   const z = THREE.MathUtils.clamp(controls.target.z + shift.z, PAN_LIMIT.zMin, PAN_LIMIT.zMax);
@@ -337,7 +351,7 @@ function placeSigns() {
 Promise.all([createTown(scene), createAgents(scene)]).then(([createdTown, createdAgents]) => {
   loading(0.86, 'Die Gassen füllen sich …');
   town = createdTown;
-  town.setRealClock(realClock);
+  town.setRealClock(settings.turmuhr === 'echt');
   agents = createdAgents;
   resize();
 
@@ -372,16 +386,21 @@ Promise.all([createTown(scene), createAgents(scene)]).then(([createdTown, create
     follow,
     following: () => following,
     sleep,
-    autoSleep: () => autoSleep,
-    setAutoSleep: (on) => {
-      autoSleep = on;
-      try { localStorage.setItem(SLEEP_KEY, on ? 'an' : 'aus'); } catch { /* ohne Speicher gilt es nur für diese Sitzung */ }
+    settings: () => settings,
+    setSetting: (key, value) => {
+      settings[key] = value;
+      if (key === 'turmuhr') town.setRealClock(value === 'echt');
+      return saveSettings(store, settings);
     },
-    realClock: () => realClock,
-    setRealClock: (on) => {
-      realClock = on;
-      town.setRealClock(on);
-      try { localStorage.setItem(CLOCK_KEY, on ? 'echt' : 'spiel'); } catch { /* ohne Speicher gilt es nur für diese Sitzung */ }
+    remembers: () => store !== null,
+    quality: () => quality,
+    reload: () => {
+      // Spielstand sichern, dann ohne Schalter neu laden, die Einstellungen überstimmen würden
+      save();
+      const url = new URL(location.href);
+      url.searchParams.delete('neu');
+      url.searchParams.delete('q');
+      location.replace(url);
     },
   });
   window.addEventListener('pagehide', save);
@@ -410,7 +429,7 @@ renderer.setAnimationLoop((now) => {
   controls.target.y = Math.max(controls.target.y, -1);
   camera.position.y = Math.max(camera.position.y, 0.6);
 
-  if (game && autoSleep && speed > 0 && !sleeping && (game.hours >= 23 || game.hours < 5)) sleep();
+  if (game && settings.nachtsprung && speed > 0 && !sleeping && (game.hours >= 23 || game.hours < 5)) sleep();
   if (game) {
     // Feste Zeitschritte; der Rest wandert als Anteil in die Darstellung; während des Nachtsprungs steht die Uhr
     pending += sleeping ? 0 : dt * speed * TICKS_PER_SECOND;
