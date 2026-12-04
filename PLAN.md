@@ -13,10 +13,10 @@ Konsolenfehler) und mit automatischen Tests der Simulation:
 
 | Baustein | Stand |
 | --- | --- |
-| Asset-Pipeline: Blender ohne Oberfläche hinter eigenem MCP-Server | läuft, 32 Modelle gebaut |
+| Asset-Pipeline: Blender ohne Oberfläche hinter eigenem MCP-Server | läuft, 39 Modelle gebaut |
 | Fluss: Spiegelung, Lichtbrechung, Tiefenfärbung, Strömung, Ufergischt | läuft |
 | Tag-Nacht-Wechsel: Sonnen- und Mondbahn, Wolken, Dämmerung, Sterne | läuft |
-| Stadt: Stadtplan aus Straßenzügen, rund 90 Häuser in sechs Varianten | läuft |
+| Stadt: Stadtplan aus Straßenzügen, 108 Häuser in sechs Arten mit je einer Spielart (Krüppelwalm, Zierfachwerk, Fensterläden, Vordach), Putz, Dach, Balken und Läden je Haus gefärbt | läuft |
 | Rathaus, Markt mit Brunnen und Ständen, Steg mit Kähnen | läuft |
 | Grün: Gärten mit Zäunen und Beeten, Anger, Uferbäume, Felder, Wald | läuft |
 | Leben: Fensterlicht, Schornsteinrauch, Vogelschwärme | läuft |
@@ -36,7 +36,8 @@ Konsolenfehler) und mit automatischen Tests der Simulation:
 | Einstellungen (Zeit beim Laden, Nachtsprung, Turmuhr, Kamera, Grafik, Leisten), dauerhaft im Browser | läuft |
 | Grafikstufen bis ultra: MSAA/SMAA/FXAA, Supersampling, Schattenkarte bis 8192, GTAO, Bloom, filmische Farbgebung, Wasserspiegelung | läuft |
 | Rathaus nach dem Köpenicker Vorbild mit Turmuhr; Ämter von Brunnenmeister bis Bürgermeister, Wahlen im Rat, Gunst, Beschlüsse, Stadtkasse, Anklagen, Ruin der Konkurrenz | läuft |
-| Texturen, Ton, weitere Berufe, Konkurrenzfamilien | offen |
+| Wachstum der Stadt: Wohlstand, Zuzug, 36 Bauplätze an der Neuen Gasse und in Baulücken, Baustellen mit Gerüst und Zimmerleuten, Bauholz vom Markt, Einwohner heben Nachfrage, Kundschaft und Stadtkasse | läuft |
+| Texturen, Ton, weitere Berufe, Konkurrenzfamilien | offen, Plan für Texturen und Grafik in [docs/GRAFIKPLAN.md](docs/GRAFIKPLAN.md) |
 
 ![Stadt am Vormittag](docs/stadt.jpg)
 ![Fluss am Abend](docs/fluss-abend.jpg)
@@ -50,6 +51,7 @@ Konsolenfehler) und mit automatischen Tests der Simulation:
 ![Markt mit Preisverlauf, Angebot und Nachfrage](docs/markt.jpg)
 ![Rathaus am Markt mit dem Reiter Dein Amt](docs/rathaus.jpg)
 ![Grafikstufe ultra am Abend](docs/grafik-ultra.jpg)
+![Die Neue Gasse nach zwei Wochen Zuzug, rechts eine Baustelle](docs/wachstum.jpg)
 
 Was noch nicht gemessen ist: die Bildrate auf echter Hardware. Geprüft wurde
 mit einem Software-Renderer ohne Grafikkarte; auf der 4090 ist reichlich
@@ -206,7 +208,8 @@ Die Modelle bekommen dafür UV-Koordinaten im Baukasten (`assets/kit.py`).
 ### 3.4 Modelle
 
 Vorhanden: Fachwerkhaus, Bürgerhaus, Traufenhaus, Handwerkerhaus, Kate,
-Scheune, Rathaus, Tischlerei, Marktstand, Brunnen, Steg, Kahn, Karren,
+Scheune und je eine Spielart davon (Giebelhaus, Kaufmannshaus, Traufenhaus B,
+Handwerkerhaus B, Kate B, Scheune B), Baugerüst für die Bauplätze, Rathaus, Tischlerei, Marktstand, Brunnen, Steg, Kahn, Karren,
 Laubbaum, Kiefer, Busch, Bürger, Bürgerin.
 
 Noch zu bauen:

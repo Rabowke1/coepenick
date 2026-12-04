@@ -6,6 +6,7 @@ import {
   type Amounts, type GoodId, type RecipeId, type Stock,
 } from './goods.ts';
 import * as economy from './economy.ts';
+import * as growth from './growth.ts';
 import * as market from './market.ts';
 import { DOOR, MARKET, Nav, SLOTS, type WorldInput } from './nav.ts';
 import * as politics from './politics.ts';
@@ -34,7 +35,7 @@ const KNECHT_WAGE = 8;
 export const CART_HITCH = 1.9;
 const LOAD_TICKS = TICKS_PER_HOUR / 3;
 const TRADE_TICKS = TICKS_PER_HOUR / 2;
-const SAVE_VERSION = 5;
+const SAVE_VERSION = 6;
 /** Aufschlag auf Marktverkäufe ab dem Amt des Marktmeisters (bester Platz am Markt) */
 const MARKET_BONUS = 1.05;
 /** Ab dieser Stunde machen sich die Ratsherren am Wahltag auf den Weg; Figuren gehen nur 60 m in der Stunde */
@@ -46,6 +47,8 @@ export const DONATION = 40;
 /** Tage, die Wolters Werkstatt nach dem Bankrott leer steht */
 const WOLTER_GONE = 40;
 
+/** Familien, die nach Köpenick ziehen */
+const FAMILIES = ['Krüger', 'Schulte', 'Wendland', 'Lemke', 'Rietz', 'Mahlow', 'Buchholz', 'Gericke', 'Zernikow', 'Schmeling', 'Kossät', 'Paetsch', 'Ziethen', 'Grieben', 'Hasse', 'Möllendorf'];
 const MEN = ['Hinrich', 'Tile', 'Clawes', 'Mertin', 'Jacob', 'Bartold', 'Kersten', 'Wilke', 'Arnd', 'Heyne', 'Lorenz', 'Peter'];
 
 export type Role = 'buerger' | 'haendler' | 'geselle' | 'lehrling' | 'knecht' | 'zimmermann' | 'ratsherr';
@@ -84,6 +87,8 @@ export interface Agent {
   job: Job | null;
   /** Ratsherren und Amtsträger: Id der Person in der Stadtpolitik */
   person?: string;
+  /** Zimmerleute einer Baustelle der Stadt: Index des Bauplatzes */
+  site?: number;
 }
 
 export interface Order { id: number; recipe: RecipeId; /** 0 = Dauerauftrag */ total: number; done: number }
@@ -183,6 +188,8 @@ export interface GameState {
   shop: ShopState;
   /** Ämter, Rat und Stadtkasse */
   politics: PoliticsState;
+  /** Einwohner, Wohlstand und Baustellen der Stadt */
+  growth: growth.GrowthState;
   /** zuletzt gemeldeter Grund, aus dem die Werkstatt stillsteht */
   stalled?: string | null;
   log: LogEntry[];
@@ -250,6 +257,24 @@ function whole(amounts: Amounts): Amounts {
 /** Was einem Auftrag im Weg steht. */
 type Obstacle = 'vergeben' | 'gesperrt' | 'meister' | 'material' | 'lager';
 
+export interface TownStatus {
+  inhabitants: number;
+  /** Einwohner gegenüber dem Beginn */
+  factor: number;
+  prosperity: number;
+  /** Wohlstand, auf den die Stadt zustrebt, und seine Bestandteile (0..1, Ereignisse in Punkten) */
+  target: number;
+  supply: number;
+  treasury: number;
+  events: number;
+  pressure: number;
+  /** Zuzug je Tag beim jetzigen Wohlstand */
+  daily: number;
+  built: number;
+  plots: number;
+  sites: { plot: number; name: string; place: string; progress: number; missing: string }[];
+}
+
 export interface WorkshopStatus {
   craftsmen: number;
   /** Gesellen und Lehrlinge mit einem Stück in Arbeit */
@@ -305,6 +330,7 @@ export class Game {
       finance: { days: [], journal: [] },
       shop: { offer: {}, policy: 'ueblich', today: emptyShopDay(), yesterday: null },
       politics: politics.initialPolitics(0, (list) => list[0]),
+      growth: growth.initialGrowth(),
       log: [],
     };
   }
@@ -341,10 +367,18 @@ export class Game {
       const council = state.version === 4;
       if (council) {
         state.economy.edicts = [];
+        state.version = 5;
+      }
+      // Fassung 5 kannte das Neubauviertel noch nicht: Seine Wegknoten hängen hinten an
+      const grown = state.version === 5;
+      if (grown) {
+        state.growth = growth.initialGrowth();
         state.version = SAVE_VERSION;
       }
       const game = new Game(world, state, 0);
+      if (grown && state.nodes === game.nav.baseCount) state.nodes = game.nav.x.length;
       if (state.version !== SAVE_VERSION || state.nodes !== game.nav.x.length || !Array.isArray(state.agents)) return null;
+      if (grown) game.log('Vor der Kirchgasse ist die Neue Gasse abgesteckt. Geht es der Stadt gut, ziehen Leute zu und bauen dort.', 'neutral');
       if (council) {
         const day = game.day;
         state.politics = politics.initialPolitics(day, (list) => list[Math.floor(game.random() * list.length)]);
@@ -439,6 +473,7 @@ export class Game {
     const mood = economy.FURNITURE.reduce((f, id) => f + economy.demandFactor(s.economy, id, this.month), 0) / economy.FURNITURE.length;
     // Ein angesehener Meister zieht mehr Kundschaft an
     const fame = 1 + Math.max(0, s.politics.reputation - 30) / 250;
+    // mood enthält schon die Größe der Stadt (economy: Einwohner wirken wie ein Nachfragefaktor)
     return CUSTOMERS_PER_DAY[s.workshop.level] * POLICIES[s.shop.policy].visitors * mood * fame;
   }
 
@@ -899,14 +934,26 @@ export class Game {
       }
       if (agent.role === 'knecht') this.updateCarter(agent, hours);
       else if (agent.role === 'geselle' || agent.role === 'lehrling') this.updateCraftsman(agent, hours);
-      else if (agent.role === 'zimmermann') this.updateBuilder(agent, hours);
+      else if (agent.role === 'zimmermann') {
+        if (agent.site === undefined) this.updateBuilder(agent, hours);
+        else this.updateSiteBuilder(agent, hours);
+      }
       else if (s.tick >= agent.until) this.decideCitizen(agent, hours);
     }
     const build = s.workshop.build;
     if (build && isWorkTime(hours) && ++build.progress >= build.need) this.finishBuild();
     // Zimmerleute ohne Baustelle gehen nach Hause und verschwinden dort aus dem Spiel
-    if (!s.workshop.build && s.agents.some((a) => a.role === 'zimmermann' && a.inside)) {
-      s.agents = s.agents.filter((a) => !(a.role === 'zimmermann' && a.inside));
+    if (!s.workshop.build && s.agents.some((a) => a.role === 'zimmermann' && a.site === undefined && a.inside)) {
+      s.agents = s.agents.filter((a) => !(a.role === 'zimmermann' && a.site === undefined && a.inside));
+    }
+    // Häuser der Stadt wachsen in der Arbeitszeit, sobald der Baustoff da ist
+    if (s.growth.sites.length > 0 && isWorkTime(hours)) {
+      for (const site of [...s.growth.sites]) {
+        if (!growth.lacking(site) && ++site.progress >= site.need) this.finishSite(site);
+      }
+    }
+    if (s.tick % 60 === 0 && s.agents.some((a) => a.site !== undefined && a.inside && !s.growth.sites.some((x) => x.plot === a.site))) {
+      s.agents = s.agents.filter((a) => !(a.site !== undefined && a.inside && !s.growth.sites.some((x) => x.plot === a.site)));
     }
     if (s.tick % 30 === 0 && isWorkTime(hours)) this.watchWorkshop();
     if (s.tick % 60 === 0 && this.shopOpen) this.attractCustomer(hours);
@@ -923,11 +970,17 @@ export class Game {
 
   private hourly(hour: number): void {
     const s = this.state;
-    if (hour > MARKET_OPEN && hour <= MARKET_CLOSE) economy.marketHour(s.market, s.economy, this.month);
+    if (hour > MARKET_OPEN && hour <= MARKET_CLOSE) {
+      economy.marketHour(s.market, s.economy, this.month);
+      // Baustellen der Stadt kaufen Bauholz und Beschläge
+      const bought = growth.buyMaterial(s.growth, s.market);
+      for (const [id, amount] of Object.entries(bought) as [GoodId, number][]) s.economy.today.used[id] += amount;
+    }
     if (hour === MARKET_OPEN) {
       const report = economy.report(s.economy);
       if (report) this.log(report, 'markt');
       this.cityMorning();
+      this.growthMorning();
       for (const text of economy.marketMorning(s.market, s.economy, this.day, this.month, () => this.random())) this.log(text, 'markt');
     }
     if (hour === ELECTION_HOUR) this.holdElections();
@@ -956,6 +1009,122 @@ export class Game {
       const income = sum(today.income);
       const expenses = sum(today.expenses);
       this.log(`Tagesbilanz: ${income} Groschen eingenommen, ${expenses} ausgegeben.`, income >= expenses ? 'gut' : 'schlecht');
+    }
+  }
+
+  // ------------------------------------------------------------ Wachstum der Stadt
+
+  /** Einwohner, Wohlstand und Baustellen, für Übersicht und Rathaus */
+  townStatus(): TownStatus {
+    const s = this.state;
+    const g = s.growth;
+    const plots = this.world.plots ?? [];
+    const conditions = growth.prosperityTarget(this.conditions());
+    return {
+      inhabitants: g.inhabitants,
+      factor: growth.townFactor(g),
+      prosperity: g.prosperity,
+      target: conditions.target,
+      supply: conditions.supply,
+      treasury: conditions.treasury,
+      events: conditions.events,
+      pressure: g.pressure,
+      daily: growth.dailyPressure(g.prosperity),
+      built: g.built.length,
+      plots: plots.length,
+      sites: g.sites.map((site) => {
+        const plot = plots[site.plot];
+        const kind = growth.kindOf(plot.variant);
+        return {
+          plot: site.plot, name: kind.name, place: plot.place ?? 'in der Stadt',
+          progress: Math.min(1, site.progress / site.need), missing: growth.missingText(site),
+        };
+      }),
+    };
+  }
+
+  private conditions(): growth.Conditions {
+    const s = this.state;
+    return {
+      stock: s.market,
+      reference: (id) => this.reference(id),
+      treasury: s.politics.treasury,
+      events: s.economy.events.map((e) => e.id),
+      workshopLevel: s.workshop.level,
+    };
+  }
+
+  /** Morgens: Wohlstand nachführen, fehlenden Baustoff melden, neue Häuser beginnen. */
+  private growthMorning(): void {
+    const s = this.state;
+    const g = s.growth;
+    const plots = this.world.plots ?? [];
+    const { target } = growth.prosperityTarget(this.conditions());
+    g.prosperity += (target - g.prosperity) * 0.25;
+    for (const site of g.sites) {
+      if (!growth.lacking(site) || site.reported) continue;
+      site.reported = true;
+      const plot = plots[site.plot];
+      this.log(`Die Baustelle ${plot.place ?? 'in der Stadt'} wartet auf Baustoff vom Markt: ${growth.missingText(site)}.`, 'markt');
+    }
+    if (growth.nextPlot(g, plots.length) < 0) return;
+    g.pressure = Math.min(2, g.pressure + growth.dailyPressure(g.prosperity));
+    while (g.pressure >= 1 && g.sites.length < growth.MAX_SITES) {
+      const index = growth.nextPlot(g, plots.length);
+      if (index < 0) break;
+      g.pressure -= 1;
+      this.startSite(index);
+    }
+  }
+
+  private startSite(index: number): void {
+    const s = this.state;
+    const plot = this.world.plots![index];
+    const kind = growth.kindOf(plot.variant);
+    growth.startSite(s.growth, index, plot.variant, TICKS_PER_HOUR);
+    // Zwei Zimmerleute aus der Stadt kommen bei Tag zur Baustelle
+    const doors = this.world.houses.map((h, i) => (h.variant === 'scheune' ? -1 : this.nav.doors[i])).filter((d) => d >= 0);
+    this.nav.plotSpots[index].forEach((spot, i) => {
+      const home = doors[Math.floor(this.random() * doors.length)];
+      const name = MEN[(s.nextId + i * 7) % MEN.length];
+      this.addAgent({ role: 'zimmermann', name, home, slot: spot, site: index });
+    });
+    const place = plot.place ?? 'in der Stadt';
+    this.log(`${place[0].toUpperCase()}${place.slice(1)} beginnen Zimmerleute ${kind.feminine ? 'eine' : 'ein'} ${kind.name}. Köpenick zieht neue Leute an.`, 'gut');
+  }
+
+  private finishSite(site: growth.Site): void {
+    const s = this.state;
+    const g = s.growth;
+    const plot = this.world.plots![site.plot];
+    const kind = growth.kindOf(plot.variant);
+    g.sites = g.sites.filter((x) => x !== site);
+    g.built.push(site.plot);
+    g.inhabitants += kind.household;
+    s.economy.town = growth.townFactor(g);
+    // Die Familie zieht ein; ein oder zwei von ihnen sieht man auf der Gasse
+    const door = this.nav.plotDoors[site.plot];
+    const visible = kind.household >= 6 ? 2 : kind.household > 0 ? 1 : 0;
+    for (let i = 0; i < visible; i++) {
+      this.addAgent({
+        role: 'buerger', home: door, female: i === 1 || this.random() < 0.5,
+        wake: 4.8 + this.random() * 2.2, bed: 19.5 + this.random() * 3,
+      });
+    }
+    const family = FAMILIES[Math.floor(this.random() * FAMILIES.length)];
+    const place = plot.place ?? 'in der Stadt';
+    const home = kind.feminine ? `ihre neue ${kind.name}` : `ihr neues ${kind.name}`;
+    this.log(`Richtfest ${place}! Familie ${family} zieht in ${home}. Köpenick zählt jetzt ${g.inhabitants} Einwohner.`, 'gut');
+  }
+
+  private updateSiteBuilder(agent: Agent, hours: number): void {
+    const site = this.state.growth.sites.find((x) => x.plot === agent.site);
+    if (site && isWorkTime(hours) && !growth.lacking(site)) {
+      if (agent.node !== agent.slot) this.go(agent, agent.slot);
+      else agent.act = 'arbeitet';
+    } else {
+      agent.act = 'steht';
+      if (!agent.inside && agent.node !== agent.home) this.go(agent, agent.home);
     }
   }
 
@@ -1553,7 +1722,8 @@ export class Game {
     const s = this.state;
     const p = s.politics;
     const day = this.day;
-    p.treasury += politics.CITY_REVENUE;
+    // Mehr Einwohner zahlen mehr Schoss
+    p.treasury += Math.round(politics.CITY_REVENUE * growth.townFactor(s.growth));
 
     // Verfügungen laufen aus
     s.economy.edicts = s.economy.edicts.filter((edict) => {

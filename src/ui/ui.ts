@@ -26,7 +26,7 @@ export type Place = 'tischlerei' | 'markt' | 'finanzen' | 'rathaus' | 'optionen'
 /** Schilder in der Szene: die Gebäude und der Karren */
 export type Anchor = Place | 'karren';
 type Tab = 'auftraege' | 'lager' | 'gesinde' | 'karren' | 'ausbau';
-type HallTab = 'aemter' | 'rat' | 'amt';
+type HallTab = 'aemter' | 'rat' | 'amt' | 'stadt';
 type Value = string | number | boolean;
 
 export interface Host {
@@ -100,11 +100,14 @@ const HALL_TABS: [HallTab, string, string][] = [
   ['aemter', 'siegel', 'Ämter und Wahlen'],
   ['rat', 'person', 'Der Rat'],
   ['amt', 'rathaus', 'Dein Amt'],
+  ['stadt', 'haus', 'Stadt'],
 ];
 const POWER_ICONS: Record<PowerId, string> = {
   auftrag: 'buch', marktschau: 'markt', antrag: 'glocke', steuerpruefung: 'waage', griff: 'muenze', buecher: 'buch', anklage: 'waage',
 };
 /** Gunst in Worten */
+/** Wohlstand der Stadt in Worten */
+const prosperityWord = (n: number) => (n >= 75 ? 'blühend' : n >= 58 ? 'gut' : n >= 42 ? 'mäßig' : n >= 25 ? 'gedrückt' : 'in Not');
 const favourWord = (n: number) => (n <= -50 ? 'feindselig' : n <= -15 ? 'kühl' : n < 15 ? 'abwartend' : n < 45 ? 'gewogen' : 'ergeben');
 const signed = (n: number) => `${n > 0 ? '+' : n < 0 ? '−' : '±'}${Math.abs(Math.round(n))}`;
 /** Arbeitsstunden an einem Tag (zwei Schichten) – für die Bauzeit in Arbeitstagen */
@@ -208,6 +211,8 @@ export class Interface {
             <div class="text"><b>Karren</b><small data-t="ov.cart"></small><small data-t="ov.cargo" data-hide="ov.nocargo"></small>
               <div class="balken" data-hide="ov.notrip"><i data-w="ov.progress"></i></div></div>
             <button class="klein" data-do="cart-follow" data-on="ov.follow" title="Kamera folgt dem Karren" aria-label="Kamera folgt dem Karren">${icon('auge')}</button></li>
+          <li data-do="town-show" title="Wie die Stadt wächst">${icon('haus')}
+            <div class="text"><b>Köpenick</b><small data-t="ov.town"></small><small data-t="ov.sites" data-hide="ov.nosites"></small></div></li>
           <li data-do="open" data-arg="rathaus" title="Rathaus zeigen und öffnen">${icon('rathaus')}
             <div class="text"><b>Rathaus</b><small data-t="ov.amt"></small><small data-t="ov.rat" data-hide="ov.norat"></small></div>
             <span class="warnung" data-hide="ov.noalarm">!</span></li>
@@ -392,6 +397,10 @@ export class Interface {
       case 'policy': game.setPolicy(arg as PricePolicy); break;
       case 'ware': this.good = this.good === arg ? null : (arg as GoodId); break;
       case 'shop-show': this.show('tischlerei'); break;
+      case 'town-show':
+        this.hallTab = 'stadt';
+        this.show(this.panel === 'rathaus' ? null : 'rathaus', false);
+        break;
       case 'cart-order': // Befehle für den Karren: Die Kamera bleibt, wo sie ist (etwa am fahrenden Karren)
         this.tab = 'karren';
         this.show('tischlerei', false);
@@ -562,6 +571,12 @@ export class Interface {
     v['ov.notrip'] = trip === null;
     v['ov.progress'] = game.tripProgress() * 100;
     v['ov.follow'] = this.host.following();
+    const town = game.townStatus();
+    v['ov.town'] = `${number(town.inhabitants)} Einwohner · Wohlstand ${prosperityWord(town.prosperity)}`;
+    v['ov.sites'] = town.sites.length === 0 ? ''
+      : town.sites.length === 1 ? `ein Haus im Bau${town.sites[0].missing ? ' · wartet auf Baustoff' : ''}`
+      : `${town.sites.length} Häuser im Bau${town.sites.some((x) => x.missing) ? ' · Baustoff fehlt' : ''}`;
+    v['ov.nosites'] = town.sites.length === 0;
     v['cs.text'] = trip ? TRIP_SIGN[trip.phase] : '';
   }
 
@@ -996,6 +1011,7 @@ export class Interface {
       game.state.economy.edicts.map((e) => e.id).join(','),
       p.persons.map((x) => `${x.wish}:${x.away}`).join(','),
       p.ballots.length, p.ballots[p.ballots.length - 1]?.day,
+      game.state.growth.sites.map((site) => site.plot).join(','), game.state.growth.built.length,
     ].join(';');
   }
 
@@ -1023,6 +1039,7 @@ export class Interface {
     const p = game.state.politics;
     const day = game.day;
     for (const [tab] of HALL_TABS) v[`ht.${tab}`] = this.hallTab === tab;
+    if (this.hallTab === 'stadt') this.townValues(game, v);
     const office = game.office;
     v['r.rep'] = `${Math.floor(p.reputation)} / 100`;
     v['r.rep.fill'] = p.reputation;
@@ -1109,7 +1126,9 @@ export class Interface {
   private townHall(game: Game): string {
     const tabs = HALL_TABS.map(([tab, image, label]) =>
       `<button data-do="hall-tab" data-arg="${tab}" data-on="ht.${tab}">${icon(image)}${label}</button>`).join('');
-    const sheet = { aemter: () => this.offices(game), rat: () => this.councilSheet(game), amt: () => this.officeSheet(game) }[this.hallTab]();
+    const sheet = {
+      aemter: () => this.offices(game), rat: () => this.councilSheet(game), amt: () => this.officeSheet(game), stadt: () => this.townSheet(game),
+    }[this.hallTab]();
     const clock = `<div class="turmuhr">${icon('uhr')}<span>Die Turmuhr zeigt</span>
       <button class="knopf blass" data-do="tower-clock" data-on="clock.real" data-t="clock.text" title="Umschalten zwischen der Zeit im Spiel und der Uhrzeit deines Rechners"></button></div>`;
     return this.frame('Rathaus', 'Ämter, Rat und Stadtkasse', `<nav class="reiter">${tabs}</nav><div class="blatt">${sheet}</div>${clock}`);
@@ -1175,6 +1194,46 @@ export class Interface {
       <p class="hinweis" data-t="r.sponsor"></p>
       <ul class="liste">${rows}</ul>
       <p class="hinweis">Gespräche kosten nichts und bringen wenig. Geld wirkt, je käuflicher einer ist – aber es kann ruchbar werden. Am meisten freut ein Stück aus deiner Werkstatt, das sich jemand wünscht. Die Gunst verblasst mit der Zeit.</p>`;
+  }
+
+  private townSheet(game: Game): string {
+    const town = game.townStatus();
+    const sites = town.sites.map((site) => `<li>${icon('haus')}
+        <div class="text"><b>${site.name} <em>${site.place}</em></b>
+          <div class="balken gruen"><i data-w="t.site.fill.${site.plot}"></i></div>
+          <small data-t="t.site.text.${site.plot}"></small></div></li>`).join('');
+    return `<div class="mass"><span>Einwohner</span><b data-t="t.inh"></b></div>
+      <div class="mass"><span>Wohlstand</span><div class="balken gruen"><i data-w="t.prosp"></i></div><span data-t="t.prosp.text"></span></div>
+      <p class="hinweis" data-t="t.why"></p>
+      <div class="mass"><span>Zuzug</span><div class="balken"><i data-w="t.pressure"></i></div><span data-t="t.daily"></span></div>
+      <h3>Baustellen</h3>
+      <ul class="liste">${sites || '<li class="leer" data-t="t.nosite"></li>'}</ul>
+      <p class="hinweis" data-t="t.plots"></p>
+      <p class="hinweis">Geht es der Stadt gut – volle Stände am Markt, Geld in der Stadtkasse, keine Not –, ziehen Leute zu
+        und bauen an der Neuen Gasse. Jede Familie kauft mit: Die Nachfrage am Markt und die Kundschaft deines Ladens wachsen.
+        Das Bauholz holen die Zimmerleute vom Markt – wer Bretter liefert, hilft der Stadt beim Wachsen und verdient am Bauboom.</p>`;
+  }
+
+  private townValues(game: Game, v: Record<string, Value>): void {
+    const town = game.townStatus();
+    const growthPercent = Math.round((town.factor - 1) * 100);
+    v['t.inh'] = `${number(town.inhabitants)}${growthPercent > 0 ? ` · ${growthPercent} % mehr als zu Beginn` : ''}`;
+    v['t.prosp'] = town.prosperity;
+    v['t.prosp.text'] = `${Math.round(town.prosperity)} · ${prosperityWord(town.prosperity)}`;
+    const events = town.events === 0 ? '' : ` · Ereignisse ${town.events > 0 ? '+' : '−'}${Math.abs(town.events)}`;
+    v['t.why'] = `${town.target > town.prosperity + 1 ? 'Steigt' : town.target < town.prosperity - 1 ? 'Sinkt' : 'Hält sich'} auf ${Math.round(town.target)}: `
+      + `Stände zu ${Math.round(town.supply * 100)} % gefüllt · Stadtkasse ${Math.round(town.treasury * 100)} % von 2000 Gr.${events}`;
+    v['t.pressure'] = Math.min(1, town.pressure) * 100;
+    const full = town.built + town.sites.length >= town.plots;
+    v['t.daily'] = full ? 'kein Platz mehr' : `${town.daily.toFixed(2).replace('.', ',')} Häuser am Tag`;
+    v['t.nosite'] = full ? 'Alle Bauplätze sind bebaut.' : 'Gerade wird nicht gebaut. Sobald genug Leute zuziehen wollen, beginnt das nächste Haus.';
+    v['t.plots'] = `Bebaut: ${town.built} von ${town.plots} Bauplätzen.`;
+    const hours = game.hours;
+    for (const site of town.sites) {
+      v[`t.site.fill.${site.plot}`] = site.progress * 100;
+      v[`t.site.text.${site.plot}`] = `${Math.floor(site.progress * 100)} % · ${site.missing ? `wartet auf ${site.missing}`
+        : isWorkTime(hours) ? 'die Zimmerleute sind bei der Arbeit' : 'die Baustelle ruht'}`;
+    }
   }
 
   private officeSheet(game: Game): string {

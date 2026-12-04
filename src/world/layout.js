@@ -21,17 +21,27 @@ export const WORKSHOPS = [
   },
 ];
 
-// Straßen als Linienzüge [x, z] mit Breite in Metern
+// Straßen als Linienzüge [x, z] mit Breite in Metern; at: Ortsangabe für die Chronik
 const STREET_DEFS = [
-  { name: 'Lange Gasse West', width: 6, points: [[-165, 14], [-95, 9], [-28, 6]] },
-  { name: 'Lange Gasse Ost', width: 6, points: [[28, 6], [85, 3], [165, 10]] },
-  { name: 'Flussgasse', width: 5, points: [[6, -12], [5, -38], [4, -47]] },
-  { name: 'Kirchgasse', width: 5, points: [[-2, 24], [-4, 58], [-9, 122]] },
-  { name: 'Uferweg', width: 4.5, points: [[-125, -31], [-60, -35], [0, -38], [60, -38], [125, -31]] },
-  { name: 'Hintergasse', width: 4.5, points: [[-128, 56], [-58, 58], [-4, 58], [56, 57], [128, 52]] },
-  { name: 'Westgasse', width: 4.5, points: [[-62, -35], [-61, 8], [-60, 58]] },
-  { name: 'Ostgasse', width: 4.5, points: [[62, -38], [61, 4], [60, 57]] },
+  { name: 'Lange Gasse West', at: 'an der westlichen Langen Gasse', width: 6, points: [[-165, 14], [-95, 9], [-28, 6]] },
+  { name: 'Lange Gasse Ost', at: 'an der östlichen Langen Gasse', width: 6, points: [[28, 6], [85, 3], [165, 10]] },
+  { name: 'Flussgasse', at: 'in der Flussgasse', width: 5, points: [[6, -12], [5, -38], [4, -47]] },
+  { name: 'Kirchgasse', at: 'in der Kirchgasse', width: 5, points: [[-2, 24], [-4, 58], [-9, 122]] },
+  { name: 'Uferweg', at: 'am Uferweg', width: 4.5, points: [[-125, -31], [-60, -35], [0, -38], [60, -38], [125, -31]] },
+  { name: 'Hintergasse', at: 'in der Hintergasse', width: 4.5, points: [[-128, 56], [-58, 58], [-4, 58], [56, 57], [128, 52]] },
+  { name: 'Westgasse', at: 'in der Westgasse', width: 4.5, points: [[-62, -35], [-61, 8], [-60, 58]] },
+  { name: 'Ostgasse', at: 'in der Ostgasse', width: 4.5, points: [[62, -38], [61, 4], [60, 57]] },
 ];
+
+// Gasse, die erst mit dem Wachstum der Stadt bebaut wird: vom Ende der Kirchgasse
+// nach Westen und Osten, nördlich der Hintergasse bis an die Felder
+const GROWTH_STREETS = [
+  { name: 'Neue Gasse West', at: 'in der Neuen Gasse', width: 5, planned: true, points: [[-9, 123], [-50, 122], [-95, 118], [-138, 109]] },
+  { name: 'Neue Gasse Ost', at: 'in der Neuen Gasse', width: 5, planned: true, points: [[-9, 123], [40, 122], [95, 115], [138, 101]] },
+];
+/** nördlichste Bebauung: dahinter liegen die Felder */
+const NORTH_EDGE = 128;
+const PLOT_NORTH_EDGE = 136;
 
 // Hausvarianten: Straßenfront und Tiefe (mit Dachüberstand), Schornstein in Modellkoordinaten
 const VARIANTS = {
@@ -42,6 +52,27 @@ const VARIANTS = {
   handwerkerhaus: { front: 9.7, depth: 7.2, chimney: [1.49, 8.46, 1.35] },
   scheune: { front: 8.2, depth: 11.2, chimney: null },
 };
+// Spielarten mit derselben Grundfläche (assets/buildings/*_b.py, giebelhaus, kaufmannshaus):
+// Krüppelwalm, Zierfachwerk, Fensterläden, Vordach. Schornstein wie oben.
+const ALTERNATES = {
+  fachwerkhaus: { model: 'giebelhaus', chimney: [1.46, 9.12, -1.49] },
+  buergerhaus: { model: 'kaufmannshaus', chimney: [1.91, 12.91, -1.93] },
+  traufenhaus: { model: 'traufenhaus_b', chimney: [1.84, 8.9, 1.58] },
+  kate: { model: 'kate_b', chimney: [1.24, 6.59, -1.23] },
+  handwerkerhaus: { model: 'handwerkerhaus_b', chimney: [1.49, 8.46, 1.35] },
+  scheune: { model: 'scheune_b', chimney: null },
+};
+/** alle Hausmodelle, die der Stadtplan verwenden kann */
+export const HOUSE_MODELS = [...Object.keys(VARIANTS), ...Object.values(ALTERNATES).map((a) => a.model)];
+// Farben je Haus: Ziegel vom frischen Rot bis zum verwitterten Braun, Stroh frisch bis vergraut,
+// Balken in Braun, Ochsenblut und Schwarzbraun, Läden und Bretter
+const TILES = [0xa4472f, 0x9a3c28, 0xb0563a, 0x8a4a36, 0x7f3a2c, 0xa85a40, 0x96503e];
+const THATCH = [0xb39a5c, 0xa48c55, 0x9c8f6e, 0xbfa565, 0x8f7f58];
+const TIMBER = [0x3f2a1c, 0x2e2118, 0x4a2a20, 0x5a2c1e, 0x35302c, 0x463222];
+const SHUTTERS = [0x4f6a46, 0x3f5d82, 0x8a3b2a, 0x6b4a2b, 0xa8854a, 0x36503f];
+const BOARDS = [0x5a4330, 0x4e3b2b, 0x665040, 0x544a40];
+/** höchstens so viele Bauplätze für das Wachstum der Stadt */
+export const MAX_PLOTS = 36;
 const PLASTER = [0xe9dfc6, 0xe3d2a8, 0xd9c7a0, 0xe6d9b8, 0xd8b98a, 0xd3ab90, 0xc9cbb0, 0xf0ead8];
 const AWNINGS = [0xb3262a, 0x2f5d8a, 0x4f7a3a, 0xc79a3a, 0xd9cdb0, 0x7a3b6b];
 
@@ -129,6 +160,7 @@ export function createLayout(seed = 1232) {
     return best;
   };
 
+  let northEdge = NORTH_EDGE;
   const isFree = (candidate, { except = null, margin = 0.4, river = 30, own = null } = {}) => {
     for (const zone of zones) if (overlaps(candidate, zone, 0.15)) return false;
     for (const other of occupied) if (other !== own && overlaps(candidate, other, margin)) return false;
@@ -136,22 +168,24 @@ export function createLayout(seed = 1232) {
     for (const [x, z] of probes) {
       if (streetGap(x, z, except) < 0.4) return false;
       if (riverDistance(x, z) < river) return false;
-      if (Math.abs(x) > 150 || z > 128) return false;
+      if (Math.abs(x) > 150 || z > northEdge) return false;
     }
     return true;
   };
 
-  const chooseVariant = (x, z, atMarket) => {
+  const chooseVariant = (x, z, atMarket, roll = rng()) => {
     const centrality = 1 - smoothstep(35, 115, Math.hypot(x - MARKET.x, z - MARKET.z));
-    const roll = rng();
     if (atMarket) return roll < 0.5 ? 'buergerhaus' : roll < 0.8 ? 'fachwerkhaus' : 'traufenhaus';
     if (centrality > 0.6) return roll < 0.22 ? 'buergerhaus' : roll < 0.6 ? 'fachwerkhaus' : roll < 0.85 ? 'traufenhaus' : 'handwerkerhaus';
     if (centrality > 0.25) return roll < 0.3 ? 'fachwerkhaus' : roll < 0.5 ? 'traufenhaus' : roll < 0.78 ? 'handwerkerhaus' : roll < 0.93 ? 'kate' : 'scheune';
     return roll < 0.45 ? 'kate' : roll < 0.7 ? 'handwerkerhaus' : roll < 0.85 ? 'scheune' : 'fachwerkhaus';
   };
 
-  /** Bebaut eine Seite eines Linienzugs. side = +1 links, -1 rechts der Laufrichtung. */
-  const buildFrontage = (path, side, offset, street, atMarket = false) => {
+  /**
+   * Bebaut eine Seite eines Linienzugs. side = +1 links, -1 rechts der Laufrichtung.
+   * r: Zufallsquelle, list: Ziel (Häuser oder spätere Bauplätze), choose: Wahl der Hausart
+   */
+  const buildFrontage = (path, side, offset, street, atMarket = false, { r = rng, list = houses, choose = chooseVariant } = {}) => {
     const lengths = [0];
     for (let i = 1; i < path.length; i++) {
       lengths.push(lengths[i - 1] + Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]));
@@ -167,20 +201,20 @@ export function createLayout(seed = 1232) {
       return { x: ax + (bx - ax) * t, z: az + (bz - az) * t, tx: (bx - ax) / len, tz: (bz - az) / len };
     };
 
-    let s = 1 + rng() * 3;
+    let s = 1 + r() * 3;
     while (s < total - 3) {
       const probe = at(s);
-      const name = chooseVariant(probe.x, probe.z, atMarket);
+      const name = choose(probe.x, probe.z, atMarket, r());
       const variant = VARIANTS[name];
-      const widen = 0.93 + rng() * 0.15;
+      const widen = 0.93 + r() * 0.15;
       const front = variant.front * widen;
       const centrality = 1 - smoothstep(35, 115, Math.hypot(probe.x - MARKET.x, probe.z - MARKET.z));
-      const gap = atMarket ? 0.2 + rng() * 0.6 : 0.4 + rng() * (1.5 + (1 - centrality) * 7);
+      const gap = atMarket ? 0.2 + r() * 0.6 : 0.4 + r() * (1.5 + (1 - centrality) * 7);
       if (s + front > total) break;
       const p = at(s + front / 2);
       const nx = -p.tz * side;
       const nz = p.tx * side;
-      const setback = atMarket ? 0.5 : 0.4 + rng() * (0.6 + (1 - centrality) * 2.5);
+      const setback = atMarket ? 0.5 : 0.4 + r() * (0.6 + (1 - centrality) * 2.5);
       const distance = offset + setback + variant.depth / 2;
       const x = p.x + nx * distance;
       const z = p.z + nz * distance;
@@ -191,18 +225,13 @@ export function createLayout(seed = 1232) {
         continue;
       }
       occupied.push(footprint);
-      const heightScale = 0.94 + rng() * 0.14;
-      houses.push({
-        variant: name, x, z, rotation, footprint, nx, nz,
+      const heightScale = 0.94 + r() * 0.14;
+      list.push({
+        variant: name, x, z, rotation, footprint, nx, nz, place: street ? street.at : 'am Markt',
         scale: [widen, heightScale, 1],
-        color: pick(PLASTER),
-        chimney: variant.chimney && (() => {
-          const [cx, cy, cz] = variant.chimney;
-          const lx = cx * widen;
-          return [x + lx * Math.cos(rotation) + cz * Math.sin(rotation), TOWN_HEIGHT + cy * heightScale, z - lx * Math.sin(rotation) + cz * Math.cos(rotation)];
-        })(),
-        lightsOn: 0.15 + rng() * 0.65,
-        bedtime: 21 + rng() * 4.5,
+        color: PLASTER[Math.floor(r() * PLASTER.length)],
+        lightsOn: 0.15 + r() * 0.65,
+        bedtime: 21 + r() * 4.5,
       });
       s += front + gap;
     }
@@ -327,6 +356,59 @@ export function createLayout(seed = 1232) {
     if (rng() < 0.25) plant(bushes, x + 3 + rng() * 4, z + rng() * 4, 0.8 + rng() * 0.9);
   }
 
+  // Bauplätze, auf denen die Stadt später wächst: Lücken an den Gassen, mit eigenem
+  // Zufall gesucht, damit die Häuser von Anfang an dieselben bleiben. Bäume auf
+  // einem Bauplatz sind gerodet. Die inneren Plätze werden zuerst bebaut.
+  const plotRng = mulberry32(seed * 31 + 7);
+  const growthStreets = GROWTH_STREETS.map((def) => ({ ...def, path: samplePath(def.points) }));
+  streets.push(...growthStreets);
+  northEdge = PLOT_NORTH_EDGE;
+  // Wer zuzieht, baut solide: mehr Fachwerk- und Traufenhäuser als am alten Stadtrand
+  const plotVariant = (x, z, atMarket, roll) =>
+    roll < 0.34 ? 'fachwerkhaus' : roll < 0.54 ? 'traufenhaus' : roll < 0.78 ? 'handwerkerhaus' : roll < 0.84 ? 'buergerhaus' : 'kate';
+  const candidates = [];
+  for (let pass = 0; pass < 2; pass++) {
+    for (const street of streets) {
+      for (const side of [1, -1]) {
+        const before = candidates.length;
+        buildFrontage(street.path, side, street.width / 2, street, false, { r: plotRng, list: candidates, choose: plotVariant });
+        for (const plot of candidates.slice(before)) occupied.push(plot.footprint);
+      }
+    }
+  }
+  const plots = candidates
+    .map((p) => ({ ...p, order: Math.hypot(p.x - MARKET.x, p.z - MARKET.z) * (0.8 + plotRng() * 0.4) }))
+    .sort((a, b) => a.order - b.order)
+    .slice(0, MAX_PLOTS);
+  const onPlot = ([x, , z]) => plots.some((p) => overlaps(box(x, z, 2.5, 2.5), p.footprint, 0.6))
+    || growthStreets.some((street) => distanceToPath(street.path, x, z) < street.width / 2 + 2);
+  for (const list of [oaks, bushes, fruitTrees, pines]) {
+    const kept = list.filter((tree) => !onPlot(tree));
+    list.length = 0;
+    list.push(...kept);
+  }
+
+  // Aussehen je Haus: Spielart und Farben aus einem eigenen Zufall, dann der Schornstein
+  const lookRng = mulberry32(seed * 17 + 3);
+  const choose = (list) => list[Math.floor(lookRng() * list.length)];
+  for (const house of [...houses, ...plots]) {
+    const alternate = ALTERNATES[house.variant];
+    const useAlternate = lookRng() < 0.45;
+    house.model = useAlternate ? alternate.model : house.variant;
+    house.roof = choose(house.variant === 'kate' || house.variant === 'scheune' || (house.variant === 'handwerkerhaus' && !useAlternate) ? THATCH : TILES);
+    house.timber = choose(TIMBER);
+    house.shutter = choose(SHUTTERS);
+    house.boards = choose(BOARDS);
+    const chimney = useAlternate ? alternate.chimney : VARIANTS[house.variant].chimney;
+    const [widen, heightScale] = house.scale;
+    house.chimney = chimney && (() => {
+      const [cx, cy, cz] = chimney;
+      const lx = cx * widen;
+      const { x, z, rotation } = house;
+      return [x + lx * Math.cos(rotation) + cz * Math.sin(rotation), TOWN_HEIGHT + cy * heightScale, z - lx * Math.sin(rotation) + cz * Math.cos(rotation)];
+    })();
+  }
+
   // Kähne am Steg und am Ufer
   const boats = [
     { x: JETTY.x - 2.6, z: JETTY.z - 5, rotation: 0.05 },
@@ -340,7 +422,7 @@ export function createLayout(seed = 1232) {
   ].map(([x, z]) => ({ x, z }));
 
   return {
-    streets, houses, workshops, gardens, beds, stalls, boats, lanterns,
+    streets, houses, plots, workshops, gardens, beds, stalls, boats, lanterns,
     trees: { oaks, pines, bushes, fruitTrees },
     jetty: JETTY, market: MARKET, rathaus: RATHAUS, well: WELL,
   };

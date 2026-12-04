@@ -10,7 +10,7 @@ import { heightAt } from './terrain.js';
 // Materialnamen der Figuren: "<Körperteil>__<Farbrolle>" (siehe assets/figures)
 const PARTS = { rumpf: 0, bein_l: 1, bein_r: 2, arm_l: 3, arm_r: 4 };
 const ROLES = { haut: 0, kleid: 1, hose: 2, haar: 3, hut: 4, leder: 5, leinen: 6 };
-const CAPACITY = 96;
+const CAPACITY = 160; // je Geschlecht; mit dem Zuzug wächst die Stadt um bis zu 70 Leute
 const STRIDE = (Math.PI * 2) / 1.5; // ein Doppelschritt je 1,5 m
 
 const DRESS = [0x8a3b2a, 0x3f5d82, 0x5b6b3a, 0x8a6a3a, 0x6b4a6b, 0x9a8a6a, 0x4f4f58, 0x7a4a2a, 0xa5562f, 0x2f5a52];

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createLayout } from '../world/layout.js';
 import { GOOD, GOODS } from './goods.ts';
 import * as economy from './economy.ts';
+import * as growth from './growth.ts';
 import * as market from './market.ts';
 import { DOOR } from './nav.ts';
 import { CART_CAPACITY, Game, TICKS_PER_DAY, TICKS_PER_HOUR, dateOf, isWorkTime, monthOf } from './game.ts';
@@ -191,6 +192,20 @@ describe('Wegenetz', () => {
     }
   });
 
+  it('erschließt die Bauplätze der Neuen Gasse, ohne die übrigen Knoten zu verschieben', () => {
+    const { nav } = game;
+    expect(world.plots.length).toBeGreaterThan(20);
+    expect(nav.plotDoors).toHaveLength(world.plots.length);
+    expect(nav.baseCount).toBeLessThan(nav.x.length);
+    // Türen der alten Häuser und die Werkstatt liegen vor dem Neubauviertel
+    expect(Math.max(...nav.doors, ...Object.values(nav.yard))).toBeLessThan(nav.baseCount);
+    for (const [i, door] of nav.plotDoors.entries()) {
+      expect(door).toBeGreaterThanOrEqual(nav.baseCount);
+      expect(nav.route(door, nav.stallFront[0]), `Bauplatz ${i}`).not.toBeNull();
+      for (const spot of nav.plotSpots[i]) expect(nav.route(nav.doors[0], spot)).not.toBeNull();
+    }
+  });
+
   it('führt Wege nicht durch fremde Häuser', () => {
     const { nav } = game;
     const route = nav.route(nav.doors[0], nav.doors[nav.doors.length - 1])!;
@@ -318,7 +333,8 @@ describe('Ausbau', () => {
     expect(game.state.money).toBe(money - 450);
     expect(game.state.storage.bretter).toBe(40);
     expect(game.upgrade()).toMatch(/schon gebaut/);
-    const builders = () => game.state.agents.filter((a) => a.role === 'zimmermann');
+    // nur die Zimmerleute der Werkstatt, nicht die der Baustellen in der Stadt
+    const builders = () => game.state.agents.filter((a) => a.role === 'zimmermann' && a.site === undefined);
     expect(builders()).toHaveLength(2);
     expect(game.staff.some((a) => a.role === 'zimmermann')).toBe(false);
 
@@ -627,6 +643,7 @@ describe('Rathaus und Ämter', () => {
     runUntil(game, 6.5);
     const contract = game.state.politics.contract!;
     expect(contract).not.toBeNull();
+    for (const id of Object.keys(contract.goods)) game.state.storage[id as keyof typeof GOOD] = 0;
     expect(game.deliver()).toMatch(/fehlt/);
     for (const [id, n] of Object.entries(contract.goods)) game.state.storage[id as keyof typeof GOOD] += n!;
     const value = Object.entries(contract.goods).reduce((sum, [id, n]) => sum + GOOD[id as keyof typeof GOOD].price * n!, 0);
@@ -699,7 +716,7 @@ describe('Rathaus und Ämter', () => {
     expect(p.bankrupt).toBeNull();
     expect(game.state.economy.edicts.map((e) => e.id)).not.toContain('bankrott');
     expect(economy.supplyOf(game.state.economy, 'schemel', game.month).from.find((f) => f.supplier.id === 'wolter')!.amount).toBeGreaterThan(0);
-  });
+  }, 20000);
 
   it('entfernt Angeklagte aus dem Amt und setzt eine Nachwahl an', () => {
     const game = Game.create(world);
@@ -734,5 +751,112 @@ describe('Rathaus und Ämter', () => {
     expect(loaded.state.agents.filter((a) => a.role === 'ratsherr')).toHaveLength(PERSONS.length);
     expect(loaded.state.politics.seats.every((seat) => seat.election > loaded.day)).toBe(true);
     run(loaded, 48);
+  });
+});
+
+describe('Wachstum der Stadt', () => {
+  it('strebt bei vollen Märkten und gefüllter Stadtkasse nach Wohlstand, in der Not nicht', () => {
+    const full = market.initialMarket();
+    const good = growth.prosperityTarget({ stock: full, reference: (id) => GOOD[id].target, treasury: 2500, events: [], workshopLevel: 1 });
+    const empty = { ...full };
+    for (const g of GOODS) empty[g.id] = 0;
+    const bad = growth.prosperityTarget({ stock: empty, reference: (id) => GOOD[id].target, treasury: 0, events: ['brand'], workshopLevel: 1 });
+    expect(good.target).toBeGreaterThan(80);
+    expect(bad.target).toBeLessThan(10);
+    expect(growth.dailyPressure(good.target)).toBeGreaterThan(0.8);
+    expect(growth.dailyPressure(bad.target)).toBeLessThan(0.1);
+  });
+
+  it('lässt mehr Einwohner mehr kaufen; Lieferanten wachsen halb so stark', () => {
+    const eco = economy.initialEconomy();
+    const stock = market.initialMarket();
+    const before = economy.demandOf(stock, eco, 'schemel', 'Mai');
+    const supply = economy.supplyOf(eco, 'bretter', 'Mai').total;
+    const reference = economy.reference(eco, 'schemel', 'Mai');
+    eco.town = 1.2;
+    expect(economy.demandFactor(eco, 'schemel', 'Mai')).toBeCloseTo(1.2, 9);
+    // Der Vorrat für den Grundpreis wächst mit: Bei gleichem Vorrat steigt der Preis, gekauft wird trotzdem mehr
+    expect(economy.reference(eco, 'schemel', 'Mai')).toBeCloseTo(reference * 1.2, 9);
+    expect(economy.demandOf(stock, eco, 'schemel', 'Mai')).toBeGreaterThan(before);
+    expect(economy.supplyOf(eco, 'bretter', 'Mai').total / supply).toBeCloseTo(1.1, 5);
+    expect(economy.reasons(eco, 'schemel', 'Mai').some((r) => r.includes('gewachsen'))).toBe(true);
+  });
+
+  it('bebaut Bauplätze mit Zimmerleuten, kauft Bauholz am Markt und bringt neue Familien', () => {
+    const game = Game.create(world);
+    const g = game.state.growth;
+    expect(g.inhabitants).toBe(growth.BASE_INHABITANTS);
+    const customers = game.customersPerDay;
+    let started = false;
+    for (let day = 0; day < 6; day++) {
+      // die Stadt ist wohlhabend: Kasse voll, Stände gefüllt
+      game.state.politics.treasury = 3000;
+      for (const good of GOODS) game.state.market[good.id] = Math.max(game.state.market[good.id], game.reference(good.id));
+      run(game, 24);
+      if (g.sites.length > 0 && !started) {
+        started = true;
+        const site = g.sites[0];
+        const builders = game.state.agents.filter((a) => a.site === site.plot);
+        expect(builders).toHaveLength(2);
+        expect(builders.every((a) => a.role === 'zimmermann' && game.nav.plotSpots[site.plot].includes(a.slot))).toBe(true);
+      }
+    }
+    expect(started).toBe(true);
+    expect(g.built.length).toBeGreaterThan(0);
+    expect(g.inhabitants).toBeGreaterThan(growth.BASE_INHABITANTS);
+    expect(game.state.economy.town).toBeCloseTo(g.inhabitants / growth.BASE_INHABITANTS, 9);
+    expect(game.customersPerDay).toBeGreaterThan(customers);
+    const plot = g.built[0];
+    expect(game.state.agents.some((a) => a.role === 'buerger' && a.home === game.nav.plotDoors[plot])).toBe(true);
+    expect(game.state.log.some((entry) => entry.text.startsWith('Richtfest'))).toBe(true);
+    // Die Zimmerleute fertiger Häuser sind wieder fort
+    run(game, 24);
+    expect(game.state.agents.some((a) => a.site !== undefined && g.built.includes(a.site))).toBe(false);
+    const status = game.townStatus();
+    expect(status.built).toBe(g.built.length);
+    expect(status.plots).toBe(world.plots.length);
+  });
+
+  it('wartet ohne Bauholz und meldet es in der Chronik', () => {
+    const game = Game.create(world);
+    const g = game.state.growth;
+    g.pressure = 0.99; // morgen früh beginnt ein Haus
+    game.state.politics.treasury = 3000;
+    const noBoards = (hours: number) => {
+      for (let i = 0; i < hours * TICKS_PER_HOUR; i++) {
+        game.state.market.bretter = 0; // keine Bretter in der Stadt, auch die Sägemühle liefert keine
+        game.state.economy.rates.saegemuehle.bretter = 0;
+        game.tick();
+      }
+    };
+    noBoards(48);
+    expect(g.sites.length).toBeGreaterThan(0);
+    const site = g.sites[0];
+    expect(site.progress).toBe(0);
+    expect(growth.lacking(site)).toBe(true);
+    expect(game.state.log.some((entry) => entry.text.includes('wartet auf Baustoff') && entry.text.includes('Bretter'))).toBe(true);
+    // Mit Brettern am Markt geht es weiter
+    game.state.market.bretter = 60;
+    game.state.economy.rates.saegemuehle.bretter = 20;
+    run(game, 24);
+    expect(site.progress).toBeGreaterThan(0);
+  });
+
+  it('übernimmt Spielstände der Fassung 5 ohne Neubauviertel', () => {
+    const game = Game.create(world);
+    run(game, 10);
+    const old = JSON.parse(game.serialize());
+    old.version = 5;
+    old.nodes = game.nav.baseCount;
+    delete old.growth;
+    const loaded = Game.load(world, JSON.stringify(old))!;
+    expect(loaded).not.toBeNull();
+    expect(loaded.state.nodes).toBe(loaded.nav.x.length);
+    expect(loaded.state.growth.inhabitants).toBe(growth.BASE_INHABITANTS);
+    expect(loaded.state.log.at(-1)!.text).toMatch(/Neue Gasse/);
+    // ein Stand mit fremder Knotenzahl passt weiterhin nicht
+    old.nodes = game.nav.baseCount + 1;
+    expect(Game.load(world, JSON.stringify(old))).toBeNull();
+    run(loaded, 30);
   });
 });

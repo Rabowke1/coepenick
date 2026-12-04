@@ -190,6 +190,27 @@ export interface EconomyState {
   mood: Record<string, number>;
   /** laufende Verfügungen der Stadt */
   edicts: Edict[];
+  /** Einwohner gegenüber der Stadt zu Spielbeginn (1); fehlt in älteren Spielständen */
+  town?: number;
+}
+
+/** Lieferanten wachsen mit der Stadt, aber langsamer als die Nachfrage */
+const TOWN_SUPPLY_SHARE = 0.5;
+const townCache = new Map<number, Influence>();
+/** Wirkung der Einwohnerzahl: mehr Leute kaufen mehr, Lieferanten ziehen halb so stark nach */
+function townInfluence(eco: EconomyState): Influence | null {
+  const size = eco.town ?? 1;
+  if (Math.abs(size - 1) < 1e-9) return null;
+  let influence = townCache.get(size);
+  if (!influence) {
+    influence = {
+      demand: Object.fromEntries(GOODS.map((g) => [g.id, size])),
+      supply: Object.fromEntries(SUPPLIERS.map((s) => [s.id, 1 + (size - 1) * TOWN_SUPPLY_SHARE])),
+    };
+    if (townCache.size > 64) townCache.clear();
+    townCache.set(size, influence);
+  }
+  return influence;
 }
 
 function emptyFlow(): Flow {
@@ -214,10 +235,13 @@ function seasons(month: string): Season[] {
 }
 
 function influences(eco: EconomyState, month: string): Influence[] {
-  return [...seasons(month), ...eco.events.map((e) => EVENT[e.id]).filter((e) => e !== undefined), ...eco.edicts];
+  const list: Influence[] = [...seasons(month), ...eco.events.map((e) => EVENT[e.id]).filter((e) => e !== undefined), ...eco.edicts];
+  const town = townInfluence(eco);
+  if (town) list.push(town);
+  return list;
 }
 
-/** Nachfrage gegenüber üblich (1) – Jahreszeit und Ereignisse */
+/** Nachfrage gegenüber üblich (1) – Jahreszeit, Ereignisse, Verfügungen und Größe der Stadt */
 export function demandFactor(eco: EconomyState, id: GoodId, month: string): number {
   return influences(eco, month).reduce((f, i) => f * (i.demand?.[id] ?? 1), 1);
 }
@@ -370,5 +394,7 @@ export function reasons(eco: EconomyState, id: GoodId, month: string): string[] 
   for (const edict of eco.edicts) {
     if (edict.demand?.[id] !== undefined || supplying.some((s) => edict.supply?.[s] !== undefined)) out.push(edict.note);
   }
+  const town = eco.town ?? 1;
+  if (town > 1.005) out.push(`Köpenick ist gewachsen: ${Math.round((town - 1) * 100)} % mehr Einwohner als zu Beginn kaufen mit.`);
   return out;
 }

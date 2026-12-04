@@ -394,6 +394,7 @@ renderer.setAnimationLoop((now) => {
     dayNight.setTime(game.hours + pending / TICKS_PER_HOUR);
     agents.update(game, pending, dt, speed);
     town.setWorkshop(game.state.workshop);
+    town.setGrowth(game.state.growth);
     routes.update(game, pending, dt, renderer.toneMappingExposure);
     const hour = Math.floor(game.state.tick / TICKS_PER_HOUR);
     if (hour !== savedHour) {

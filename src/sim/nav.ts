@@ -5,8 +5,11 @@
 export interface Box { x: number; z: number; hw: number; hd: number; cos: number; sin: number }
 
 export interface WorldInput {
-  streets: { width: number; path: number[][] }[];
+  /** planned: Gasse des Neubauviertels, ihre Knoten stehen am Ende */
+  streets: { width: number; path: number[][]; planned?: boolean }[];
   houses: { variant: string; x: number; z: number; rotation: number; footprint: Box }[];
+  /** Bauplätze, auf denen die Stadt wächst */
+  plots?: { variant: string; x: number; z: number; rotation: number; footprint: Box; place?: string }[];
   market: { x: number; z: number; w: number; d: number };
   rathaus: { x: number; z: number; w: number; d: number };
   well: { x: number; z: number };
@@ -83,6 +86,12 @@ export class Nav {
   links: number[][] = [];
 
   doors: number[] = [];
+  /** Türen der Häuser auf den Bauplätzen, in derselben Reihenfolge wie world.plots */
+  plotDoors: number[] = [];
+  /** je Bauplatz zwei Arbeitsplätze der Zimmerleute vor der Baustelle */
+  plotSpots: number[][] = [];
+  /** Zahl der Knoten ohne Neubauviertel – so viele kannten Spielstände der Fassung 5 */
+  baseCount = 0;
   marketNodes: number[] = [];
   /** Marktknoten, an denen Bürger stehen bleiben – der Halteplatz des Karrens bleibt frei */
   strollNodes: number[] = [];
@@ -109,7 +118,7 @@ export class Nav {
 
     // Gassen: jeder zweite Punkt des Linienzugs (rund 3 m Abstand)
     const streetOf: number[] = [];
-    world.streets.forEach((street, s) => {
+    const layStreet = (street: WorldInput['streets'][number], s: number) => {
       let previous = -1;
       street.path.forEach(([x, z], i) => {
         if (i % 2 === 1 && i !== street.path.length - 1) return;
@@ -118,6 +127,9 @@ export class Nav {
         if (previous >= 0) this.link(previous, node);
         previous = node;
       });
+    };
+    world.streets.forEach((street, s) => {
+      if (!street.planned) layStreet(street, s);
     });
     const streetCount = this.x.length;
     for (let a = 0; a < streetCount; a++) {
@@ -218,6 +230,41 @@ export class Nav {
         const node = this.yard[name];
         this.link(node, nearest(this.x[node], this.z[node], streetNodes)[0]);
       }
+    }
+
+    // Neubauviertel zuletzt: So behalten alle übrigen Knoten ihre Nummer, und
+    // Spielstände aus der Zeit davor passen weiter (sie kennen nur die Knoten bis hier).
+    const plannedStart = this.x.length;
+    this.baseCount = plannedStart;
+    world.streets.forEach((street, s) => {
+      if (street.planned) layStreet(street, s);
+    });
+    for (let a = plannedStart; a < this.x.length; a++) {
+      for (let b = 0; b < this.x.length; b++) {
+        const candidate = b < plannedStart ? b < streetCount : b > a;
+        if (candidate && streetOf[a] !== streetOf[b] && this.distance(a, b) < 3.4) this.link(a, b);
+      }
+    }
+    const allStreets = [...walkways, ...Array.from({ length: this.x.length - plannedStart }, (_, i) => plannedStart + i)];
+    for (const plot of world.plots ?? []) {
+      const reach = plot.footprint.hd + 0.8;
+      const x = plot.x + Math.sin(plot.rotation) * reach;
+      const z = plot.z + Math.cos(plot.rotation) * reach;
+      const door = this.add(x, z, 0, DOOR, plot.rotation);
+      const street = nearest(x, z, allStreets)[0];
+      this.link(door, street);
+      this.plotDoors.push(door);
+      const cos = Math.cos(plot.rotation);
+      const sin = Math.sin(plot.rotation);
+      const spots = [-0.45, 0.45].map((side) => {
+        const lx = side * plot.footprint.hw;
+        const lz = plot.footprint.hd + 1.7;
+        const spot = this.add(plot.x + lx * cos + lz * sin, plot.z - lx * sin + lz * cos, 0, SPOT, plot.rotation + Math.PI);
+        this.link(spot, door);
+        this.link(spot, street);
+        return spot;
+      });
+      this.plotSpots.push(spots);
     }
   }
 

@@ -3,12 +3,11 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FITTINGS } from '../sim/workshop.ts';
-import { createLayout, MARKET, RATHAUS, WELL } from './layout.js';
+import { createLayout, HOUSE_MODELS, MARKET, RATHAUS, WELL } from './layout.js';
 import { heightAt, TOWN_HEIGHT, WATER_LEVEL } from './terrain.js';
 
 const MODELS = [
-  'buildings/fachwerkhaus', 'buildings/buergerhaus', 'buildings/traufenhaus', 'buildings/kate',
-  'buildings/handwerkerhaus', 'buildings/scheune', 'buildings/rathaus', 'buildings/tischlerei',
+  ...HOUSE_MODELS.map((name) => `buildings/${name}`), 'buildings/rathaus', 'buildings/tischlerei', 'props/baugeruest',
   'props/marktstand', 'props/brunnen', 'props/kahn', 'props/steg',
   'nature/laubbaum', 'nature/kiefer', 'nature/busch',
   // Ausbau der Tischlerei
@@ -19,6 +18,13 @@ const MODELS = [
 const MASTER_CHIMNEY = [-0.26, 12.14, -3.02];
 const WINDOW_GLOW = new THREE.Color(1.0, 0.56, 0.22).multiplyScalar(3.2);
 const SMOKE_PER_CHIMNEY = 12;
+/** Farben je Haus: Material im Modell → Feld des Hauses im Stadtplan */
+const HOUSE_TINTS = { putz: 'color', dachziegel: 'roof', stroh: 'roof', fachwerk: 'timber', laden: 'shutter', bretter: 'boards' };
+/** Höhe des Gerüsts je Hausart gegenüber dem Modell (props/baugeruest, 7,6 m) */
+const SCAFFOLD_HEIGHT = { kate: 0.72, handwerkerhaus: 0.92, fachwerkhaus: 1, traufenhaus: 0.92, buergerhaus: 1.35, scheune: 0.85 };
+/** Ab diesem Baufortschritt steht das Haus im Gerüst, davor nur Fundament und Baustoff */
+const RAISED = 0.35;
+const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
 
 /** Fenstermaterial, dessen Leuchten je Instanz über das Attribut aGlow gesteuert wird. */
 function glowMaterial(base) {
@@ -39,21 +45,33 @@ function glowMaterial(base) {
 
 /**
  * Stellt ein Modell vielfach auf, ein Zeichenaufruf je Material.
- * items: { position, rotation, scale (Zahl oder [x, y, z]), color }
- * tint:  Name des Materials, das je Instanz mit item.color gefärbt wird
- * glow:  true liefert ein Attribut zurück, das die Fenster je Instanz leuchten lässt
+ * items: { position, rotation, scale (Zahl oder [x, y, z]), color, … }
+ * tint:  Material, das je Instanz mit item.color gefärbt wird – oder eine Zuordnung
+ *        Materialname → Feld von item (etwa { putz: 'color', dachziegel: 'roof' })
+ * glow:  Fenster leuchten je Instanz über das Attribut aGlow
+ * Liefert { glow, show(i, sichtbar) }; glow ist das Attribut (oder null).
  */
 function instantiate(scene, gltf, items, { tint = null, glow = false } = {}) {
-  if (items.length === 0) return null;
+  if (items.length === 0) return { glow: null, show() {} };
+  const tints = typeof tint === 'string' ? { [tint]: 'color' } : (tint ?? {});
   const dummy = new THREE.Object3D();
   const color = new THREE.Color();
   const glowAttribute = glow ? new THREE.InstancedBufferAttribute(new Float32Array(items.length), 1) : null;
+  const placements = items.map((item) => {
+    dummy.position.set(...item.position);
+    dummy.rotation.set(0, item.rotation ?? 0, 0);
+    if (Array.isArray(item.scale)) dummy.scale.set(...item.scale);
+    else dummy.scale.setScalar(item.scale ?? 1);
+    dummy.updateMatrix();
+    return dummy.matrix.clone();
+  });
+  const parts = [];
   gltf.scene.updateMatrixWorld(true);
   gltf.scene.traverse((node) => {
     if (!node.isMesh) return;
     let { material, geometry } = node;
-    const tinted = tint !== null && material.name === tint;
-    if (tinted) {
+    const field = tints[material.name];
+    if (field) {
       material = material.clone();
       material.color.set(0xffffff);
     }
@@ -63,20 +81,27 @@ function instantiate(scene, gltf, items, { tint = null, glow = false } = {}) {
       geometry.setAttribute('aGlow', glowAttribute);
     }
     const mesh = new THREE.InstancedMesh(geometry, material, items.length);
+    const matrix = new THREE.Matrix4();
     items.forEach((item, i) => {
-      dummy.position.set(...item.position);
-      dummy.rotation.set(0, item.rotation ?? 0, 0);
-      if (Array.isArray(item.scale)) dummy.scale.set(...item.scale);
-      else dummy.scale.setScalar(item.scale ?? 1);
-      dummy.updateMatrix();
-      mesh.setMatrixAt(i, dummy.matrix.multiply(node.matrixWorld));
-      if (tinted) mesh.setColorAt(i, color.set(item.color));
+      mesh.setMatrixAt(i, matrix.multiplyMatrices(placements[i], node.matrixWorld));
+      if (field) mesh.setColorAt(i, color.set(item[field] ?? item.color ?? 0xffffff));
     });
     mesh.castShadow = mesh.receiveShadow = true;
     mesh.computeBoundingSphere();
     scene.add(mesh);
+    parts.push({ mesh, local: node.matrixWorld.clone() });
   });
-  return glowAttribute;
+  const matrix = new THREE.Matrix4();
+  return {
+    glow: glowAttribute,
+    /** blendet eine Instanz ein oder aus (ausgeblendet: auf null verkleinert) */
+    show(i, visible) {
+      for (const { mesh, local } of parts) {
+        mesh.setMatrixAt(i, visible ? matrix.multiplyMatrices(placements[i], local) : HIDDEN);
+        mesh.instanceMatrix.needsUpdate = true;
+      }
+    },
+  };
 }
 
 /**
@@ -92,7 +117,7 @@ function createWorkshop(scene, models, workshop, ground, homes) {
     const group = new THREE.Group();
     group.visible = false;
     scene.add(group);
-    const glow = instantiate(group, models[name], [{ position: place(x, z), rotation: workshop.rotation + rotation, color: workshop.color }], {
+    const { glow } = instantiate(group, models[name], [{ position: place(x, z), rotation: workshop.rotation + rotation, color: workshop.color }], {
       tint: 'putz', glow: lit,
     });
     if (lit) homes.push({ glow, index: 0, level: 0, lightsOn: workshop.lightsOn, bedtime: workshop.bedtime });
@@ -373,22 +398,44 @@ export async function createTown(scene) {
   scene.add(market);
   createStreets(scene, layout.streets);
 
-  // Häuser je Variante als Instanzen; Fensterlicht je Haus
+  // Häuser je Modell als Instanzen, mit Farben je Haus; Fensterlicht je Haus.
+  // Die Häuser der Bauplätze stehen mit in den Instanzen und bleiben verborgen,
+  // bis sie gebaut werden (setGrowth).
   const homes = [];
-  for (const variant of new Set(layout.houses.map((h) => h.variant))) {
-    const group = layout.houses.filter((h) => h.variant === variant);
-    const glow = instantiate(
+  const buildings = [...layout.houses, ...layout.plots];
+  const plotHouses = new Array(layout.plots.length);
+  for (const model of new Set(buildings.map((h) => h.model))) {
+    const group = buildings.filter((h) => h.model === model);
+    const handle = instantiate(
       scene,
-      models[variant],
-      group.map((h) => ({ position: [h.x, ground, h.z], rotation: h.rotation, scale: h.scale, color: h.color })),
-      { tint: 'putz', glow: true },
+      models[model],
+      group.map((h) => ({ ...h, position: [h.x, ground, h.z] })),
+      { tint: HOUSE_TINTS, glow: true },
     );
-    group.forEach((h, i) => homes.push({ glow, index: i, level: 0, lightsOn: h.lightsOn, bedtime: h.bedtime }));
+    group.forEach((h, i) => {
+      const home = { glow: handle.glow, index: i, level: 0, lightsOn: h.lightsOn, bedtime: h.bedtime, active: true };
+      homes.push(home);
+      const plot = layout.plots.indexOf(h);
+      if (plot >= 0) {
+        home.active = false;
+        handle.show(i, false);
+        plotHouses[plot] = { show: (visible) => handle.show(i, visible), home };
+      }
+    });
   }
-  const rathausGlow = instantiate(
+  // Gerüst, Fundament und Baustoff je Bauplatz, auf die Maße des künftigen Hauses gestreckt
+  const scaffolds = instantiate(
+    scene, models.baugeruest,
+    layout.plots.map((p) => ({
+      position: [p.x, ground, p.z], rotation: p.rotation,
+      scale: [p.footprint.hw * 2 / 8, SCAFFOLD_HEIGHT[p.variant] ?? 1, p.footprint.hd * 2 / 9.4],
+    })),
+  );
+  layout.plots.forEach((_, i) => scaffolds.show(i, false));
+  const { glow: rathausGlow } = instantiate(
     scene, models.rathaus, [{ position: [RATHAUS.x, ground, RATHAUS.z], rotation: RATHAUS.rotation }], { glow: true },
   );
-  homes.push({ glow: rathausGlow, index: 0, level: 0, lightsOn: 0.1, bedtime: 23.5 });
+  homes.push({ glow: rathausGlow, index: 0, level: 0, lightsOn: 0.1, bedtime: 23.5, active: true });
   const clocks = createTowerClocks(scene, ground);
   let realClock = false;
   const workshop = createWorkshop(scene, models, layout.workshops[0], ground, homes);
@@ -460,8 +507,29 @@ export async function createTown(scene) {
     return light;
   });
 
-  const smoke = createSmoke([...layout.houses, ...layout.workshops].map((b) => b.chimney).filter(Boolean));
+  // Schornsteine: Häuser, Bauplätze, zuletzt die Werkstatt (moveWorkshopSmoke greift auf die letzten zu)
+  const houseChimneys = layout.houses.map((b) => b.chimney).filter(Boolean);
+  const plotChimneys = layout.plots.map((p) => p.chimney);
+  const smoke = createSmoke([...houseChimneys, ...plotChimneys.filter(Boolean), ...layout.workshops.map((b) => b.chimney)]);
   scene.add(smoke);
+  /** erstes Rauchteilchen je Bauplatz (oder -1 ohne Schornstein) */
+  const plotSmoke = [];
+  let next = houseChimneys.length * SMOKE_PER_CHIMNEY;
+  for (const chimney of plotChimneys) {
+    plotSmoke.push(chimney ? next : -1);
+    if (chimney) next += SMOKE_PER_CHIMNEY;
+  }
+  /** Rauch eines Bauplatzes an (am Schornstein) oder aus (tief unter der Erde) */
+  const setPlotSmoke = (plot, on) => {
+    const first = plotSmoke[plot];
+    if (first < 0) return;
+    const [x, y, z] = plotChimneys[plot];
+    const position = smoke.geometry.attributes.position;
+    for (let i = first; i < first + SMOKE_PER_CHIMNEY; i++) position.setXYZ(i, x, on ? y : -500, z);
+    position.needsUpdate = true;
+  };
+  layout.plots.forEach((_, i) => setPlotSmoke(i, false));
+  let growthKey = '';
   /** Rauch der Werkstatt (die letzten Teilchen) an einen anderen Schornstein setzen */
   const moveWorkshopSmoke = ([x, y, z]) => {
     const position = smoke.geometry.attributes.position;
@@ -488,6 +556,31 @@ export async function createTown(scene) {
       const moved = workshop.set(state);
       if (moved) moveWorkshopSmoke(moved);
     },
+    /**
+     * Zeigt das Wachstum der Stadt (GameState.growth): fertige Häuser mit Licht und
+     * Rauch, Baustellen mit Gerüst – das Haus steht darin, sobald es gerichtet wird.
+     */
+    setGrowth(growth) {
+      const stage = (i) => {
+        if (growth.built.includes(i)) return 'fertig';
+        const site = growth.sites.find((x) => x.plot === i);
+        if (!site) return 'leer';
+        return site.progress / site.need >= RAISED ? 'gerichtet' : 'fundament';
+      };
+      const stages = layout.plots.map((_, i) => stage(i));
+      const key = stages.join(',');
+      if (key === growthKey) return;
+      const before = growthKey.split(',');
+      growthKey = key;
+      stages.forEach((now, i) => {
+        if (before[i] === now) return;
+        const house = plotHouses[i];
+        house.show(now === 'fertig' || now === 'gerichtet');
+        house.home.active = now === 'fertig';
+        scaffolds.show(i, now === 'fundament' || now === 'gerichtet');
+        setPlotSmoke(i, now === 'fertig');
+      });
+    },
     /** Turmuhr: true zeigt die Uhrzeit des Rechners (mit Sekundenzeiger), false die Spielzeit. */
     setRealClock(on) {
       realClock = on;
@@ -503,7 +596,7 @@ export async function createTown(scene) {
       const lateHours = hours < 12 ? hours + 24 : hours;
       const changed = new Set();
       for (const home of homes) {
-        const awake = night > home.lightsOn && lateHours < home.bedtime;
+        const awake = home.active && night > home.lightsOn && lateHours < home.bedtime;
         const next = home.level + ((awake ? 1 : 0) - home.level) * Math.min(1, dt * 1.5);
         if (Math.abs(next - home.level) < 1e-4) continue;
         home.level = next;

@@ -13,6 +13,7 @@ einen MCP-Server. Plan und Stand: [PLAN.md](PLAN.md).
 ![Markt mit Preisverlauf, Angebot und Nachfrage](docs/markt.jpg)
 ![Rathaus am Markt mit dem Reiter Dein Amt](docs/rathaus.jpg)
 ![Grafikstufe ultra am Abend](docs/grafik-ultra.jpg)
+![Die Neue Gasse nach zwei Wochen Zuzug, rechts eine Baustelle](docs/wachstum.jpg)
 
 ## Voraussetzungen
 
@@ -103,8 +104,22 @@ fliegt sie dorthin zurück, wo sie vorher stand.
   dir. Die Turmuhr zeigt die Spielzeit; am Fuß des Rathausfensters oder in
   den Einstellungen lässt sie sich auf die Uhrzeit deines Rechners umstellen
   (dann mit Sekundenzeiger).
+- **Stadt und Zuzug:** Köpenick beginnt mit 640 Einwohnern. Geht es der
+  Stadt gut – volle Stände am Markt, Geld in der Stadtkasse, keine Not durch
+  Brand oder Hochwasser –, wächst ihr *Wohlstand*, und Leute ziehen zu.
+  Zimmerleute bebauen dann die 36 Bauplätze: die Neue Gasse, die vom Ende
+  der Kirchgasse nach Westen und Osten bis an die Felder läuft, und Lücken in
+  den alten Gassen, innen zuerst. Jede Baustelle steht mit Fundament, Gerüst
+  und Baustoff da, das Haus wird darin gerichtet. Das Bauholz (Bretter,
+  Kiefernholz, Beschläge) kaufen die Zimmerleute am Markt; fehlt es, ruht die
+  Baustelle, und ein Bauboom treibt den Brettpreis. Jedes fertige Haus bringt
+  eine Familie, von der man ein oder zwei Leute auf der Gasse sieht. Mehr
+  Einwohner kaufen mehr: Die Nachfrage nach jeder Ware, die Kundschaft deines
+  Ladens und der Schoß in der Stadtkasse wachsen mit, die Lieferanten nur halb
+  so schnell. Der Reiter *Stadt* im Rathaus zeigt Einwohner, Wohlstand mit
+  seinen Gründen, den Zuzug und jede Baustelle.
 - **Übersicht** (links oben): Zustand der Werkstatt und des Karrens mit
-  Ladung und Fortschritt, dein Amt und anstehende Wahlen. Das Auge heftet die Kamera an den Karren.
+  Ladung und Fortschritt, Einwohner und Baustellen der Stadt, dein Amt und anstehende Wahlen. Das Auge heftet die Kamera an den Karren.
 - **Zeit:** Leertaste hält an, `1`, `2`, `3` wählen die Geschwindigkeit. Nachts
   ruht die Werkstatt, der Markt hat von 6 bis 19 Uhr geöffnet. Nach
   Ladenschluss springt der Mond-Knopf (oder `N`) zum nächsten Morgen um 6 Uhr;
@@ -125,8 +140,8 @@ fliegt sie dorthin zurück, wo sie vorher stand.
   (Umschalt: schneller). Linke Maustaste dreht, rechte schiebt, Mausrad zoomt.
 
 Der Spielstand liegt im Browser und wird zu jeder vollen Spielstunde
-gesichert. Spielstände der letzten Fassungen werden übernommen (das Rathaus
-mit seinem Rat kommt dann einfach hinzu); ältere werden verworfen, und das
+gesichert. Spielstände der letzten Fassungen werden übernommen (Rathaus, Rat
+und Neubauviertel kommen dann einfach hinzu); ältere werden verworfen, und das
 Spiel beginnt neu. Über die Adresszeile:
 
 | Parameter | Wirkung |
@@ -188,7 +203,7 @@ public/models/       erzeugte glTF-Modelle
 src/main.js          Start, Hauptschleife, Nachbearbeitung
 src/settings.ts      Einstellungen: Grundwerte, Grafikstufen, Prüfung, Speicher
 src/sim/             Simulation ohne Three.js: Waren, Markt, Wegenetz,
-                     Zeitschritt, Spielstand – mit Tests
+                     Wachstum der Stadt, Zeitschritt, Spielstand – mit Tests
 src/ui/              Oberfläche: Kopfbalken, Chronik, Fenster
 src/world/           Gelände, Fluss, Himmel, Stadtplan, Stadt, Figuren,
                      Bildaufbau mit den Grafikeinstellungen (graphics.js)
