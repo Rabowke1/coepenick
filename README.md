@@ -155,6 +155,7 @@ Spiel beginnt neu. Über die Adresszeile:
 | `?q=niedrig` | Grafikstufe für diesen Besuch: `niedrig`, `mittel`, `hoch`, `ultra` |
 | `?messen` | Messfahrt: 30 Sekunden feste Kamerafahrt (Gesamtansicht, Markt, Lange Gasse, Fluss, Neubauviertel) als Probespiel um 12 Uhr; schreibt Bildzeiten, Zeichenaufrufe, Dreiecke und Speicher in die Konsole und nach `window.coepenick.messung` |
 | `?uvtest` | Schachbrett statt Farben auf allen Modellen: ein Feld je Meter, Pfeil nach +v – prüft die Kachel-UVs aus dem Baukasten; `?uvtest=verdeckung` zeigt den zweiten UV-Kanal (für eingebackene Verdeckung) |
+| `?tex=1024` | Texturen für diesen Besuch umstellen: `aus`, `512`, `1024`, `2048` (sonst gilt die Grafikstufe) |
 
 ## Prüfen
 
@@ -217,6 +218,28 @@ im Projektordner an. Werkzeuge:
 
 `run_script` führt beliebigen Python-Code aus – den Server nur lokal und nur
 mit vertrauenswürdigen Clients betreiben.
+
+## Texturen
+
+Die Modelle tragen nur Materialnamen und Farben. `src/world/materials.js` legt
+über den Namen einen Texturensatz (Grundfarbe, Normalen, Rauheit) aus
+`public/textures/` auf und altert Wände und Dächer im Shader (Spritzschmutz
+am Sockel, Moos, Unterschiede je Haus). Die Größe steht in den Einstellungen
+unter „Texturen“ (aus, 512, 1024, 2048).
+
+Die Sätze entstehen mit `tools/texturen.py` aus ComfyUI (Z-Image Turbo, CHORD):
+
+```
+uv run --project tools python tools/texturen.py erzeugen ziegel --seeds 1 2 3
+uv run --project tools python tools/texturen.py bogen ziegel      # Kandidaten gekachelt ansehen
+uv run --project tools python tools/texturen.py karten ziegel 1   # Auswahl in Karten zerlegen
+uv run --project tools python tools/texturen.py packen            # nach public/textures/
+```
+
+Einmalig `tools/comfy_nodes/coepenick_kachel.py` nach `ComfyUI/custom_nodes/`
+kopieren und ComfyUI neu starten (Knoten für nahtlose Kacheln). Rohbilder
+liegen in `assets/texturen/roh/` und kommen nicht ins Repository.
+`node tools/schuss.mjs <ordner> <name>=<abfrage>` macht einzelne Bildschirmfotos.
 
 ## ComfyUI-MCP-Server
 

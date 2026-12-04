@@ -97,6 +97,11 @@ function ribbonGeometry(points) {
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(position, 3));
+  // Normalen nach oben: Die Umgebungsverdeckung (GTAO) zeichnet auch dieses Band in ihren
+  // Normalenpuffer; ohne Normalen rechnet sie dort Unsinn und schwärzt das Band.
+  const normal = new Float32Array(count * 6);
+  for (let i = 1; i < normal.length; i += 3) normal[i] = 1;
+  geometry.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
   geometry.setAttribute('aDist', new THREE.BufferAttribute(dist, 1));
   geometry.setAttribute('aSide', new THREE.BufferAttribute(side, 1));
   geometry.setIndex(index);

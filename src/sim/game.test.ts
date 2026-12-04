@@ -253,6 +253,22 @@ describe('Tageslauf', () => {
     expect(game.dayBook(game.day).expenses.loehne).toBe(game.wages);
   });
 
+  it('spart Material für den Auftrag weiter oben im Buch auf', () => {
+    const game = Game.create(world);
+    game.setOffer('schemel', false);
+    game.setOffer('tisch', false);
+    game.state.orders = [];
+    game.state.storage.bretter = 0;
+    game.state.storage.kiefernholz = 20;
+    // Tisch braucht fünf Bretter, Schemel zwei: Ohne Rücklage nähmen die Schemel jedes Brett weg
+    game.addOrder('tisch', 0);
+    game.addOrder('schemel', 0);
+    game.addOrder('bretter', 0);
+    runUntil(game, 19);
+    expect(game.state.orders[0].done).toBeGreaterThan(0);
+    expect(game.state.storage.tisch).toBeGreaterThan(0);
+  });
+
   it('lässt das Gesinde im Haus, solange es nichts zu tun gibt', () => {
     const game = Game.create(world);
     game.state.orders = [];

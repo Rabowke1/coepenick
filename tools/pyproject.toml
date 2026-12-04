@@ -6,4 +6,5 @@ requires-python = "==3.13.*"
 dependencies = [
     "bpy==5.3.0",
     "mcp>=2,<3",
+    "pillow>=13.0.0",
 ]

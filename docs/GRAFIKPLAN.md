@@ -195,6 +195,39 @@ nehmen. Die Auswahl dokumentiert ein kleines Vergleichsbild unter `docs/`.
 Packen: Grundfarbe ETC1S, Normalen UASTC, jeweils mit Mipmaps als KTX2; im
 Spiel über `KTX2Loader`. Anisotrope Filterung auf das Maximum der Karte.
 
+### Stand (4. Dezember 2026, Schritt 3 und der Kern von Schritt 4 erledigt)
+
+- **Neun Sätze** in `public/textures/` (je Grundfarbe, Normalen, Rauheit in
+  2048, 1024, 512 als WebP, zusammen 6,9 MB): Putz, Holz (Fachwerk und Gerät),
+  Biberschwanzziegel, Stroh, Feldstein, Bretter, Backstein (Rathaus), Pflaster
+  (Markt), Lehm (Gassen). Erzeugt mit `tools/texturen.py`; Auftrag und Auswahl
+  je Satz stehen dort und in `assets/texturen/roh/<satz>/auswahl.json`.
+- **Was sich beim Erzeugen gezeigt hat:**
+  - Z-Image Turbo statt FLUX.2 [dev]: gleich gut für Flächen, ein Bruchteil
+    der Zeit (30–40 s je Kandidat in 2048²).
+  - Nahtlos wird es durch den eigenen Knoten `CoepenickNahtlos`
+    (`tools/comfy_nodes/`): Er verschiebt das latente Bild vor jedem Schritt
+    zyklisch um einen Zufallsversatz. Versatz-und-Übermalen ließ dagegen
+    sichtbare Linien und Streifen.
+  - Regelmäßige Muster (Biberschwanz, Backstein, Bretter) und der Lehmweg mit
+    Fahrspuren gehen von einer **gerechneten Vorlage** aus, die das Modell nur
+    übermalt; frei erzeugt stimmten weder Form noch Maß.
+  - Ruhige Flächen kann das Modell nicht: Der Putz ist ganz gerechnet.
+  - CHORD liefert die Karten; Normalen fallen flach aus und werden im Spiel
+    verstärkt, die Rauheit wird beim Packen auf einen Sollwert je Satz gehoben.
+- **Im Spiel:** `src/world/materials.js` ordnet Materialnamen den Sätzen zu.
+  Die Grundfarben sind neutral gepackt (linearer Mittelwert 0,5), Farbton
+  geben Materialfarbe und Hausfarbe. Alterung im Shader: Spritzschmutz am
+  Sockel, Moos auf Dächern (Nordseite mehr), Tönung je Haus. Einstellung
+  „Texturen“ (aus, 512, 1024, 2048) in den Stufen: 512 / 1024 / 1024 / 2048.
+- **Dachziegel** liegen mit 3,6 m je Kachel größer als in echt, damit die
+  Deckung aus der Spielkamera lesbar bleibt.
+- **Messwerte** (`docs/messwerte/03-texturen.json`, ultra): Bildzeit im Mittel
+  13,8 ms wie zuvor, Median 12,6 statt 9,2 ms, 653 Zeichenaufrufe.
+- **Offen:** KTX2-Packung (`toktx` fehlt weiter; WebP wird im Grafikspeicher
+  unkomprimiert gehalten), eingebackene Verdeckung, Gelände (Schritt 5),
+  Fensterglas, Rinde und Laub.
+
 ## 4. Phase C – Materialien im Spiel
 
 - `src/world/materials.js` (neu): Texturensätze laden, je Materialname ein

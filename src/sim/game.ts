@@ -1367,12 +1367,40 @@ export class Game {
     const recipe = RECIPE[order.recipe];
     if (!this.unlocked(recipe.id)) return 'gesperrt';
     if (recipe.master && agent.role !== 'geselle') return 'meister';
-    const running = s.agents.filter((a) => a.job?.order === order.id).length;
-    if (order.total > 0 && order.done + running >= order.total) return 'vergeben';
+    if (this.assigned(order)) return 'vergeben';
+    // Material, auf das ein Auftrag weiter oben im Buch wartet, bleibt für ihn liegen
+    const reserved = this.reservedBefore(order);
     const inputs = Object.entries(recipe.inputs) as [GoodId, number][];
-    if (inputs.some(([good, n]) => s.storage[good] < n)) return 'material';
+    if (inputs.some(([good, n]) => s.storage[good] - (reserved[good] ?? 0) < n)) return 'material';
     const after = this.storageWeight - weightOf(recipe.inputs) + GOOD[recipe.output].weight * recipe.amount;
     return after > this.storageCapacity ? 'lager' : null;
+  }
+
+  /** ob alle Stücke des Auftrags schon gefertigt oder in Arbeit sind */
+  private assigned(order: Order): boolean {
+    const running = this.state.agents.filter((a) => a.job?.order === order.id).length;
+    return order.total > 0 && order.done + running >= order.total;
+  }
+
+  /**
+   * Material, das Aufträge vor diesem im Buch brauchen, aber noch nicht beisammen haben.
+   * Ohne diese Rücklage käme ein Tisch (fünf Bretter) nie zustande, solange darunter
+   * Schemel stehen: Sie nähmen die Bretter, sobald zwei da sind. Ein Auftrag, der selbst
+   * liefert, worauf der obere wartet, wird davon nicht aufgehalten.
+   */
+  private reservedBefore(order: Order): Partial<Record<GoodId, number>> {
+    const s = this.state;
+    const reserved: Partial<Record<GoodId, number>> = {};
+    const output = RECIPE[order.recipe].output;
+    for (const earlier of s.orders) {
+      if (earlier === order) break;
+      const recipe = RECIPE[earlier.recipe];
+      if (!this.unlocked(recipe.id) || this.assigned(earlier) || output in recipe.inputs) continue;
+      const inputs = Object.entries(recipe.inputs) as [GoodId, number][];
+      if (inputs.every(([good, n]) => s.storage[good] >= n)) continue; // kann beginnen, wartet nur auf eine freie Hand
+      for (const [good, n] of inputs) reserved[good] = (reserved[good] ?? 0) + n;
+    }
+    return reserved;
   }
 
   /** Erster Auftrag im Buch, den die Figur beherrscht und für den Material und Lagerplatz da sind. */

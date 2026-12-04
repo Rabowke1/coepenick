@@ -76,6 +76,7 @@ const OPTION_GROUPS: [string, [SettingKey, string, string, Record<string, string
     ['lichtschein', 'Lichtschein', 'Helle Fenster, Laternen und Sonnenglanz auf dem Wasser strahlen leicht über (Bloom).', { true: 'an', false: 'aus' }],
     ['filmisch', 'Farbgebung', 'Filmische Farbabstimmung mit sanfterem Kontrast und leicht abgedunkelten Bildrändern.', { true: 'an', false: 'aus' }],
     ['wasser', 'Wasserspiegelung', 'Spiegelbild im Fluss in halber oder voller Auflösung.', { einfach: 'einfach', fein: 'fein' }],
+    ['texturen', 'Texturen', 'Putz, Holz, Ziegel, Stroh und Stein auf Häusern und Gerät. Größere Kacheln sind aus der Nähe schärfer und brauchen mehr Grafikspeicher.', { aus: 'aus', 512: '512', 1024: '1024', 2048: '2048' }],
   ]],
   ['Leisten', [
     ['uebersichtZu', 'Übersicht', 'Ob die Übersicht links oben aufgeklappt ist.', { false: 'offen', true: 'eingeklappt' }],

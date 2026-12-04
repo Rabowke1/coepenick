@@ -34,6 +34,8 @@ export interface Settings {
   filmisch: boolean;
   /** Wasserspiegelung in halber oder voller Auflösung */
   wasser: 'einfach' | 'fein';
+  /** Texturen auf Häusern und Requisiten: Kantenlänge der Kacheln in Bildpunkten */
+  texturen: 'aus' | 512 | 1024 | 2048;
   /** Übersicht und Chronik eingeklappt (merkt sich der Knopf am Rand) */
   uebersichtZu: boolean;
   chronikZu: boolean;
@@ -44,16 +46,16 @@ export type Preset = 'niedrig' | 'mittel' | 'hoch' | 'ultra';
 
 /** Einzelheiten der Grafik, die eine Stufe festlegt */
 export const GRAPHICS_KEYS = [
-  'kantenglaettung', 'aufloesung', 'schatten', 'verdeckung', 'lichtschein', 'filmisch', 'wasser',
+  'kantenglaettung', 'aufloesung', 'schatten', 'verdeckung', 'lichtschein', 'filmisch', 'wasser', 'texturen',
 ] as const;
 export type GraphicsKey = (typeof GRAPHICS_KEYS)[number];
 export type Graphics = Pick<Settings, GraphicsKey>;
 
 export const PRESETS: Record<Preset, Graphics> = {
-  niedrig: { kantenglaettung: 'fxaa', aufloesung: 75, schatten: 'niedrig', verdeckung: 'aus', lichtschein: true, filmisch: false, wasser: 'einfach' },
-  mittel: { kantenglaettung: 'smaa', aufloesung: 100, schatten: 'mittel', verdeckung: 'aus', lichtschein: true, filmisch: true, wasser: 'einfach' },
-  hoch: { kantenglaettung: 'msaa4', aufloesung: 100, schatten: 'hoch', verdeckung: 'normal', lichtschein: true, filmisch: true, wasser: 'einfach' },
-  ultra: { kantenglaettung: 'msaa8smaa', aufloesung: 150, schatten: 'ultra', verdeckung: 'fein', lichtschein: true, filmisch: true, wasser: 'fein' },
+  niedrig: { kantenglaettung: 'fxaa', aufloesung: 75, schatten: 'niedrig', verdeckung: 'aus', lichtschein: true, filmisch: false, wasser: 'einfach', texturen: 512 },
+  mittel: { kantenglaettung: 'smaa', aufloesung: 100, schatten: 'mittel', verdeckung: 'aus', lichtschein: true, filmisch: true, wasser: 'einfach', texturen: 1024 },
+  hoch: { kantenglaettung: 'msaa4', aufloesung: 100, schatten: 'hoch', verdeckung: 'normal', lichtschein: true, filmisch: true, wasser: 'einfach', texturen: 1024 },
+  ultra: { kantenglaettung: 'msaa8smaa', aufloesung: 150, schatten: 'ultra', verdeckung: 'fein', lichtschein: true, filmisch: true, wasser: 'fein', texturen: 2048 },
 };
 const PRESET_NAMES = Object.keys(PRESETS) as Preset[];
 
@@ -84,6 +86,7 @@ export const CHOICES: { [K in SettingKey]: readonly Settings[K][] } = {
   lichtschein: [true, false],
   filmisch: [true, false],
   wasser: ['einfach', 'fein'],
+  texturen: ['aus', 512, 1024, 2048],
   uebersichtZu: [false, true],
   chronikZu: [false, true],
 };

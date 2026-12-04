@@ -11,6 +11,7 @@ import { Graphics } from './world/graphics.js';
 import { createRouteOverlay } from './world/routes.js';
 import { DayNight } from './world/sky.js';
 import { createTerrain, TOWN_HEIGHT } from './world/terrain.js';
+import { textureLibrary } from './world/materials.js';
 import { createTown } from './world/town.js';
 import { River } from './world/water.js';
 
@@ -38,6 +39,8 @@ const store = persistent ? browserStore() : null;
 const settings = loadSettings(store);
 // ?q=niedrig|mittel|hoch|ultra: Grafikstufe für diesen Besuch (wird erst gemerkt, wenn man Einstellungen ändert)
 if (params.get('q') in PRESETS) change(settings, 'grafik', params.get('q'));
+// ?tex=aus|512|1024|2048 stellt nur die Texturen um (zum Vergleichen und Messen)
+if (params.has('tex')) change(settings, 'texturen', params.get('tex') === 'aus' ? 'aus' : Number(params.get('tex')));
 
 // Ladebildschirm (steht fertig in index.html): Fortschritt 0..1 und eine Zeile Text
 const loader = document.getElementById('lader');
@@ -101,6 +104,8 @@ let town = null;
 // Rauchpartikel hängen an der Höhe des Zeichenpuffers (ändert sich auch mit der Auflösung)
 graphics.onResize = (buffer) => town?.setViewport(buffer.y, camera.fov);
 graphics.apply(settings);
+textureLibrary.init(renderer);
+textureLibrary.apply(settings.texturen);
 function resize() {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
@@ -367,7 +372,10 @@ Promise.all([createTown(scene, { uvTest }), createAgents(scene)]).then(([created
     setSetting: (key, value) => {
       if (!change(settings, key, value)) return false;
       if (key === 'turmuhr') town.setRealClock(value === 'echt');
-      if (isGraphics(key)) graphics.apply(settings);
+      if (isGraphics(key)) {
+        graphics.apply(settings);
+        textureLibrary.apply(settings.texturen);
+      }
       return saveSettings(store, settings);
     },
     remembers: () => store !== null,

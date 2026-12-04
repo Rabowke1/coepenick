@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FITTINGS } from '../sim/workshop.ts';
 import { createLayout, HOUSE_MODELS, MARKET, RATHAUS, WELL } from './layout.js';
+import { textureLibrary } from './materials.js';
 import { heightAt, TOWN_HEIGHT, WATER_LEVEL } from './terrain.js';
 
 const MODELS = [
@@ -80,6 +81,7 @@ function instantiate(scene, gltf, items, { tint = null, glow = false } = {}) {
       geometry = geometry.clone();
       geometry.setAttribute('aGlow', glowAttribute);
     }
+    textureLibrary.register(material);
     const mesh = new THREE.InstancedMesh(geometry, material, items.length);
     const matrix = new THREE.Matrix4();
     items.forEach((item, i) => {
@@ -185,13 +187,16 @@ function boxes(scene, list, material) {
 function createStreets(scene, streets) {
   const positions = [];
   const colors = [];
+  const uvs = []; // in Metern: u quer über die Gasse, v entlang (Fahrspuren der Textur laufen entlang v)
   const index = [];
   const dirt = new THREE.Color(0x8c7757);
   const color = new THREE.Color();
   streets.forEach((street, s) => {
     const base = positions.length / 3;
     const { path, width } = street;
+    let along = 0;
     path.forEach(([x, z], i) => {
+      if (i > 0) along += Math.hypot(x - path[i - 1][0], z - path[i - 1][1]);
       const [ax, az] = path[Math.max(0, i - 1)];
       const [bx, bz] = path[Math.min(path.length - 1, i + 1)];
       const len = Math.hypot(bx - ax, bz - az) || 1;
@@ -204,6 +209,7 @@ function createStreets(scene, streets) {
         const shade = 0.88 + 0.24 * Math.abs(Math.sin(px * 0.9 + pz * 1.3) * Math.cos(px * 0.37 - pz * 0.53));
         color.copy(dirt).multiplyScalar(shade);
         colors.push(color.r, color.g, color.b);
+        uvs.push((side + 1) * width / 2, along);
       }
       if (i > 0) {
         const a = base + (i - 1) * 2;
@@ -214,14 +220,14 @@ function createStreets(scene, streets) {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geometry.setIndex(index);
   geometry.computeVertexNormals();
-  const mesh = new THREE.Mesh(
-    geometry,
-    new THREE.MeshStandardMaterial({
-      vertexColors: true, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
-    }),
-  );
+  const material = new THREE.MeshStandardMaterial({
+    name: 'lehm', vertexColors: true, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+  });
+  textureLibrary.register(material);
+  const mesh = new THREE.Mesh(geometry, material);
   mesh.receiveShadow = true;
   scene.add(mesh);
 }
@@ -444,10 +450,12 @@ export async function createTown(scene, { uvTest = null } = {}) {
   const ground = TOWN_HEIGHT - 0.05;
 
   // Markt, Straßen
-  const market = new THREE.Mesh(
-    new THREE.BoxGeometry(MARKET.w + 1, 0.3, MARKET.d + 1),
-    new THREE.MeshStandardMaterial({ color: 0x8f887a, roughness: 0.9 }),
-  );
+  const marketGeometry = new THREE.BoxGeometry(MARKET.w + 1, 0.3, MARKET.d + 1);
+  const marketUv = marketGeometry.attributes.uv; // in Metern, damit das Pflaster im Maß der übrigen Texturen liegt
+  for (let i = 0; i < marketUv.count; i++) marketUv.setXY(i, marketUv.getX(i) * (MARKET.w + 1), marketUv.getY(i) * (MARKET.d + 1));
+  const marketMaterial = new THREE.MeshStandardMaterial({ name: 'pflaster', color: 0x8f887a, roughness: 0.9 });
+  textureLibrary.register(marketMaterial);
+  const market = new THREE.Mesh(marketGeometry, marketMaterial);
   market.position.set(MARKET.x, TOWN_HEIGHT - 0.08, MARKET.z);
   market.receiveShadow = true;
   scene.add(market);
