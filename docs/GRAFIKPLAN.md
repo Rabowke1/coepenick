@@ -1,0 +1,210 @@
+# Grafikplan: Texturen, Vegetation und Politur am Rechner zu Hause
+
+Ziel: Coepenick soll aus der Stadtansicht wie ein sorgfältig gemachtes
+Aufbauspiel wirken – stimmige Materialien statt flacher Farben, dichte und
+bewegte Natur, Licht mit Tiefe – und auf der 4090 in 1440p bei Grafikstufe
+*ultra* flüssig laufen, auf schwachen Rechnern mit *niedrig* spielbar bleiben.
+Der Stil bleibt eigenständig: malerisch-realistisch, warm, märkische Vorbilder
+(Fachwerk, Feldstein, Rohr- und Strohdächer, Kietz am Wasser), keine
+Anleihen an fremde Spiele.
+
+Der Plan ist so geschrieben, dass eine Claude-Code-Sitzung im Projektordner
+auf deinem Rechner ihn Schritt für Schritt abarbeiten kann. Jeder Schritt endet
+mit einem Bildvergleich aus festen Kamerapositionen und einem Commit.
+
+## 0. Ausgangslage
+
+| Bereich | Heute | Grenze |
+| --- | --- | --- |
+| Gebäude | flache Materialfarben je Name (`putz`, `fachwerk`, `dachziegel`, …), Farbe je Haus über Instanzen | keine UV-Koordinaten, keine Oberflächenstruktur |
+| Gelände | Eckfarben (Wiese, Sand, Felder), eben in der Stadt | grob aus der Nähe, keine Wege- und Pflasterstruktur |
+| Bäume | drei Low-Poly-Modelle (Laubbaum, Kiefer, Busch) als Instanzen | kantige Kronen, keine Bewegung, keine LOD-Stufen |
+| Licht | Sonne mit einer Schattenkarte bis 8192, GTAO, Bloom, Farbgebung, ACES | Schattenauflösung fällt in der Ferne ab, kein Dunst in der Tiefe |
+| Figuren | Quader mit Shader-Bewegung | aus der Nähe zu einfach |
+
+Rechenreserve ist reichlich da (die Szene läuft schon im Software-Renderer);
+der Plan kann also in Bildqualität investieren, muss aber Zeichenaufrufe und
+Speicher im Blick behalten.
+
+## 1. Einrichtung am Rechner (einmalig, etwa eine Sitzung)
+
+1. **Claude Code lokal im Projektordner** starten (oder diese Cloud-Sitzung per
+   Remote Control mit dem Ordner verbinden). Blender 4.x und Node 22 müssen im
+   Pfad liegen; der Blender-MCP-Server aus `tools/blender_mcp/` wird wie in der
+   README eingetragen.
+2. **ComfyUI** mit API auf `127.0.0.1:8188` und einem MCP-Server dafür, damit
+   Claude Workflows starten und Bilder abholen kann. Welcher ComfyUI-MCP am
+   besten passt, prüfen wir beim Einrichten; zur Not genügt ein kleines eigenes
+   Skript gegen die HTTP-API (`/prompt`, `/history`, `/view`).
+3. **Bildmodelle – auf die Lizenz achten**, weil die Texturen ins Spiel
+   wandern:
+   - SDXL-Basis (OpenRAIL++) oder FLUX.1 [schnell] (Apache 2.0) sind für ein
+     veröffentlichtes Spiel unbedenklicher als Modelle mit
+     Nicht-kommerziell-Lizenz (etwa FLUX.1 [dev]).
+   - Für kachelbare Texturen einen Knoten, der die Faltung zirkulär auffüllt
+     („seamless“/„tiling“-Knoten), oder ersatzweise Versatz und Übermalen der
+     Nahtstellen.
+   - Für Normalen-, Höhen- und Rauheitskarten aus dem Farbbild: DeepBump
+     (Blender-Add-on) oder Marigold (Normalen, Zerlegung in Grundfarbe und
+     Rauheit). Welche Fassung auf der 4090 sauber läuft, beim Einrichten testen.
+4. **Ablage:** Rohbilder in `assets/texturen/roh/` (nicht ins Repository, per
+   `.gitignore`), fertige Sätze als KTX2 in `public/textures/`. Wird das
+   Repository damit zu groß, kommen die Quellbilder in Git LFS.
+5. **Werkzeuge für das Packen:** `@gltf-transform/cli` und `toktx` (KTX-Software)
+   für KTX2/Basis-Kompression und Mipmaps.
+
+## 2. Phase A – UV-Koordinaten im Baukasten (Grundlage für alles Weitere)
+
+- `assets/kit.py`: `box`, `extrude_profile`, `gable_roof`, `beam` und
+  `_fachwerk.krueppelwalm` erzeugen UVs als **Weltmaß-Projektion**
+  (1 m = 1 UV-Einheit, Wände je Fläche nach ihrer Hauptachse, Dächer entlang
+  der Dachneigung, Balken entlang ihrer Länge). So passen alle Häuser
+  ohne Handarbeit zu denselben Kacheltexturen, und Breitenänderungen je Haus
+  (`scale`) verzerren nur wenig.
+- Zweiter UV-Kanal für eingebackene Umgebungsverdeckung (siehe Phase C).
+- Materialnamen bleiben, wie sie sind: Das Spiel ordnet über den Namen den
+  Texturensatz zu. Die Färbung je Haus bleibt erhalten, wenn die Grundfarbe der
+  Texturen hell und eher neutral ist (die Instanzfarbe multipliziert).
+- Prüfen: alle Modelle neu bauen (`build_asset`), Schachbrett-Testtextur im
+  Spiel, Texeldichte und Nähte an Giebel, Traufe und Krüppelwalm ansehen.
+
+## 3. Phase B – Texturensätze aus ComfyUI
+
+Jeder Satz: Grundfarbe, Normalen, Rauheit (Umgebungsverdeckung, wo sinnvoll),
+kachelbar, 2048² (für *niedrig* auf 512² und 1024² herunterrechnen).
+
+| Satz | Für | Hinweise zum Bild |
+| --- | --- | --- |
+| Kalkputz, 3 Abarten | `putz` | hell und neutral, leichte Kellen­spuren, unten Spritzschmutz als eigene Maske |
+| Fachwerkeiche | `fachwerk` | Längsmaserung, Risse, dunkel aber nicht schwarz, damit die Balkenfarben je Haus wirken |
+| Feldstein | `feldstein` | gerundete Findlinge in Kalkmörtel, märkisch grau-rötlich |
+| Backstein | Kirche, Stadttor (später) | Klosterformat, unregelmäßige Fugen |
+| Biberschwanzziegel | `dachziegel` | Reihen quer zur Neigung, etwas Moos, neutral rot (die Hausfarbe tönt) |
+| Stroh / Rohr | `stroh` | Halmrichtung entlang der Neigung, Kanten als Bündel |
+| Bretter | `bretter`, Scheunen, Gerüst | Stülpschalung, verwittert |
+| Türholz, Fensterläden | `tuerholz`, `laden` | Bohlen mit Beschlägen; Läden hell, damit die Farbe je Haus trägt |
+| Fensterglas | `fenster` | Butzenscheiben mit Bleiruten, Emission bleibt für das Licht am Abend |
+| Kopfsteinpflaster | Markt | rund gewaschene Steine, Rinnstein |
+| Lehmweg | Gassen | Fahrspuren, Pfützenmaske für Regen |
+| Wiese, Ufersand, Acker (4 Feldfrüchte) | Gelände | groß kachelnd, mit Detailtextur für die Nähe |
+| Rinde Eiche/Linde, Rinde Kiefer | Bäume | senkrecht kachelnd |
+| Laub- und Nadelatlas | Baumkronen | Zweigkarten mit Alphakanal, je 4–6 Zweige |
+
+Musterauftrag für ComfyUI (SDXL, Kachelmodus):
+„seamless tileable texture, medieval lime plaster wall, slightly uneven
+trowel marks, subtle dirt, soft overcast light, top-down orthographic, no
+shadows, no perspective, albedo, 4k detail“ – dazu ein Negativauftrag gegen
+Schrift, Fenster, Perspektive und harte Schatten. Je Satz 8–12 Kandidaten
+erzeugen, im Spiel auf einem Musterhaus nebeneinander vergleichen, den besten
+nehmen. Die Auswahl dokumentiert ein kleines Vergleichsbild unter `docs/`.
+
+Packen: Grundfarbe ETC1S, Normalen UASTC, jeweils mit Mipmaps als KTX2; im
+Spiel über `KTX2Loader`. Anisotrope Filterung auf das Maximum der Karte.
+
+## 4. Phase C – Materialien im Spiel
+
+- `src/world/materials.js` (neu): Texturensätze laden, je Materialname ein
+  `MeshStandardMaterial` mit `map`, `normalMap`, `roughnessMap`; die
+  Instanzfarbe aus `instantiate` bleibt als Tönung erhalten.
+- **Eingebackene Verdeckung:** In Blender je Modell Umgebungsverdeckung in den
+  zweiten UV-Kanal oder in Eckfarben backen (Traufe, Fugen, Mauerfuß). Das
+  gibt den Gebäuden Gewicht, auch wenn GTAO aus ist.
+- **Schmutz und Alter:** Höhenabhängiger Verlauf im Shader (Spritzschmutz am
+  Sockel, Moos auf der Nordseite der Dächer), Stärke je Haus aus seinem
+  Zufallswert – so wirken 140 Häuser verschieden ohne eigene Texturen.
+- **Gelände:** Mischtextur statt Eckfarben: Wiese, Lehm, Sand und Acker nach
+  einer Maske aus dem Stadtplan (Gassen, Markt, Ufer, Felder), mit Höhenmischung
+  an den Rändern und Detailtextur in der Nähe. Gassen bekommen Fahrspuren,
+  der Markt das Pflaster.
+- **Neue Grafikeinstellung „Texturen“** (512 / 1024 / 2048) in
+  `src/settings.ts`, in die Stufen *niedrig* bis *ultra* eingeordnet.
+
+## 5. Phase D – Vegetation
+
+- **Neue Baummodelle in Blender:** Stamm und Äste als Kurven mit Rinde, Kronen
+  aus Zweigkarten (Laubatlas, Alphatest mit Alpha-to-Coverage bei MSAA).
+  Arten: Linde und Eiche für Anger und Markt, Obstbäume für die Gärten, Kiefer
+  und Birke für den Wald, Weide und Erle am Ufer. Je Art 3–4 Abarten.
+- **Stufen der Detailtreue (LOD):** volles Modell in der Nähe, vereinfachte
+  Krone in mittlerer Entfernung, Billboard (am besten oktaedrische Impostoren)
+  in der Ferne. Der Wald hinter den Feldern besteht dann fast nur aus
+  Billboards und kostet kaum etwas.
+- **Wind:** Vertex-Shader mit drei Ebenen – ganzer Baum schwankt langsam, Äste
+  verzögert, Blätter flattern; Stärke als Wetterwert, damit Sturm möglich wird.
+- **Gras und Kleinzeug:** Instanzierte Grasbüschel nur im Umkreis der Kamera
+  (Dichte nach Geländemaske, nicht auf Gassen), Blumen in den Gärten, Schilf
+  am Ufer, Brennnesseln an Zäunen, Efeu an einzelnen Mauern.
+- **Felder mit Jahreszeit:** Die Feldfarben folgen dem Monat (Saat, Grün,
+  Reife, Stoppel), im Winter liegt Schnee.
+- Prüfen: Bildrate mit und ohne Gras auf der 4090 messen; Gras bekommt eine
+  eigene Einstellung (aus, mittel, dicht).
+
+## 6. Phase E – Licht und Atmosphäre
+
+- **Kaskadierte Schatten (CSM)** statt einer einzigen großen Schattenkarte:
+  scharf in der Nähe, weich in der Ferne, weniger Speicher als 8192².
+- **Luftperspektive und Bodennebel:** Höhennebel über Fluss und Wiesen am
+  Morgen, bläuliche Ferne am Tag; wirkt auf Gelände, Wald und Wasser gleich.
+- **Lichtstrahlen** (Bildraum) bei tiefer Sonne, Wolkenschatten als bewegte
+  Lichtmaske.
+- **Farbgebung über 3D-LUT** je Tageszeit und Wetter statt fester Werte;
+  Vergleich ACES gegen AgX.
+- **Wetter:** Regen mit nassen Oberflächen (Rauheit runter, Pfützen in den
+  Gassen nach der Lehmweg-Maske), Schnee im Winter. Hängt an der vorhandenen
+  Jahreszeit der Wirtschaft – Wetter wird damit auch spielerisch sichtbar.
+- **Nacht:** Laternen mit Lichtkegel und leichtem Dunst, warmes Fensterlicht
+  auf dem Pflaster.
+
+## 7. Phase F – Leben und Kleinzeug
+
+- Requisiten: Fässer, Kisten, Holzstapel, Wäscheleinen, Karren vor den
+  Häusern, Fischreusen am Steg, Handwerkszeug vor Werkstätten. Verteilung nach
+  Hausart und Ort (Kietz am Wasser: Reusen und Netze).
+- Figuren: einfache Skelettfiguren aus Blender mit wenigen Bewegungsabläufen
+  (Gehen, Stehen, Arbeiten, Tragen), Kleidung je Stand und Beruf; die
+  heutige Shader-Bewegung bleibt als ferne Stufe.
+- Tiere: Hühner und Gänse in den Gärten, Pferd vor dem Karren, Enten am Ufer.
+- Rauch und Staub als weiche Partikel mit Lichtstreuung.
+
+## 8. Phase G – Leistung
+
+- Häuser einer Gasse zu Blöcken bündeln (`BatchedMesh`), Texturatlas für die
+  Hausmaterialien, damit die Zeichenaufrufe trotz Texturen nicht steigen.
+- Grenzwerte für *ultra* in 1440p auf der 4090: unter 300 Zeichenaufrufe, unter
+  2 Mio. Dreiecke, Bildzeit unter 8 ms; für *niedrig*: 60 Bilder/s auf einer
+  Mittelklasse-Grafikkarte, 30 auf Laptop-Grafik.
+- Messmodus `?messen`: feste Kamerafahrt durch Markt, Gassen, Fluss und
+  Neubauviertel, schreibt Bildzeiten, Zeichenaufrufe und Speicher in die
+  Konsole – Grundlage für jeden Vergleich vorher/nachher.
+
+## 9. Reihenfolge und Umfang
+
+| Schritt | Inhalt | Umfang | Ergebnis |
+| --- | --- | --- | --- |
+| 1 | Einrichtung, Messmodus `?messen`, Vergleichskameras | 1 Sitzung | Ausgangswerte auf der 4090 |
+| 2 | UVs im Baukasten, alle Modelle neu bauen | 1 Sitzung | Testtextur sitzt auf allen Häusern |
+| 3 | Fünf Kernsätze: Putz, Fachwerk, Ziegel, Stroh, Feldstein | 1–2 Sitzungen | Stadtbild mit Struktur |
+| 4 | Materialien im Spiel, eingebackene Verdeckung, Schmutz und Alter | 1 Sitzung | Häuser wirken verschieden und gealtert |
+| 5 | Gelände: Mischtextur, Pflaster, Lehmwege | 1 Sitzung | Boden aus der Nähe glaubwürdig |
+| 6 | Bäume neu mit LOD und Wind | 2 Sitzungen | Anger, Gärten und Wald lebendig |
+| 7 | Gras, Schilf, Blumen, Felder nach Jahreszeit | 1 Sitzung | Dichte Natur in Kameranähe |
+| 8 | Kaskadierte Schatten, Nebel, Lichtstrahlen, LUT | 1–2 Sitzungen | Tiefe und Stimmung |
+| 9 | Wetter (Regen, Schnee) | 1 Sitzung | Jahreszeit sichtbar |
+| 10 | Requisiten, Tiere, bessere Figuren | 2–3 Sitzungen | Leben in den Gassen |
+| 11 | Leistung: Bündeln, Atlas, Grenzwerte prüfen | 1 Sitzung | ultra flüssig, niedrig spielbar |
+
+Nach jedem Schritt: Bilder aus denselben fünf Kamerapositionen (Markt,
+Tischlerei, Fluss, Neue Gasse, Gesamtansicht) bei Tag und Abend, Messwerte
+aus `?messen`, Commit mit Vergleichsbild in `docs/`.
+
+## 10. Risiken
+
+- **Lizenz der Bildmodelle:** Nur Modelle verwenden, deren Lizenz die
+  Verwendung der Bilder in einem veröffentlichten Spiel erlaubt.
+- **Nähte und Wiederholung:** Große Flächen (Wiese, Putz) zeigen Kachelmuster;
+  dagegen helfen eine zweite, gedrehte Kachelebene, Variation je Haus und die
+  Schmutzmasken.
+- **Repository-Größe:** Quellbilder außerhalb des Repositorys oder in LFS,
+  im Spiel nur komprimierte KTX2-Dateien.
+- **Stimmigkeit:** Fotorealistische Texturen auf einfachen Formen wirken
+  schnell falsch. Lieber etwas malerisch und weich als scharf und fotografisch.

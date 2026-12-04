@@ -191,6 +191,9 @@ Der Baukasten `assets/kit.py` hält Maßstab, Ausrichtung und Stil einheitlich.
 
 ### 3.3 Arbeit für den Rechner zu Hause (ComfyUI)
 
+Der ausführliche Plan – Texturen, Vegetation, Licht, Leistung, in Schritten
+mit Umfang und Prüfung – steht in [docs/GRAFIKPLAN.md](docs/GRAFIKPLAN.md).
+
 Zwei Wege, die Sitzung dorthin zu bringen: Claude Code lokal im Projektordner
 starten (Blender- und ComfyUI-MCP sind dann beide erreichbar) oder diese
 Cloud-Sitzung über Remote Control mit dem Rechner verbinden.
