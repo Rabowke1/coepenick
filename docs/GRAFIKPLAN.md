@@ -87,7 +87,27 @@ Speicher im Blick behalten.
   | SDXL 1.0 | `sd_xl_base_1.0.safetensors` | `StableDiffusion` |
   | Z-Image Turbo | `z_image_turbo_bf16.safetensors`, Textkodierer `qwen_3_4b.safetensors`, VAE `ae.safetensors` (FLUX.1-VAE, schon vorhanden) | `DiffusionModels`, `TextEncoders`, `VAE` |
   | FLUX.2 [dev] | `flux2-dev-Q4_K_M.gguf` (18,7 GB, passt mit Luft in 24 GB), Textkodierer `mistral_3_small_flux2_fp8.safetensors`, VAE `flux2-vae.safetensors` | `DiffusionModels`, `TextEncoders`, `VAE` |
-  | CHORD | `chord_v1.safetensors` – **fehlt noch**: Das Repository `Ubisoft/ubisoft-laforge-chord` bei Hugging Face verlangt Anmeldung und Zustimmung zur Lizenz; danach die Datei nach `StableDiffusion` legen | `StableDiffusion` |
+  | CHORD | `chord_v1.safetensors` (2,8 GB, aus `Ubisoft/ubisoft-laforge-chord`, dort Anmeldung und Zustimmung zur Lizenz nötig) | `StableDiffusion` |
+
+  Alle Dateien sind geladen; die Bildmodelle sind mit je einer 1024er-Kachel
+  (Biberschwanzdach) über `queue_workflow` geprüft, jeweils mit `SeamlessTile`
+  und `CircularVAEDecode`, Naht per `OffsetImage` in die Bildmitte geschoben:
+
+  | Modell | Aufbau | Dauer | Kachelung |
+  | --- | --- | --- | --- |
+  | SDXL 1.0 | `CheckpointLoaderSimple`, 28 Schritte, `dpmpp_2m`/`karras`, CFG 6,5 | 13 s | nahtlos; Bildqualität aber deutlich schwächer |
+  | Z-Image Turbo | `UNETLoader` + `CLIPLoader` (`lumina2`) + `ModelSamplingAuraFlow` 3,0, 8 Schritte, `res_multistep`/`simple`, CFG 1 | 9 s | Naht sichtbar (Kantensprung an der Naht unter den stärksten 2 % aller Bildzeilen und -spalten) |
+  | FLUX.2 [dev] | `UnetLoaderGGUF` + `CLIPLoader` (`flux2`) + `FluxGuidance` 4,0, `Flux2Scheduler` 20 Schritte, `euler` | 91 s beim ersten Lauf mit Laden | senkrechte Naht sichtbar, waagerechte unauffällig |
+
+  Ergebnis: Die Kachelknoten wirken nur bei SDXL voll. Bei Z-Image und FLUX.2
+  glättet allein der zirkuläre VAE die Naht; dort also wie geplant Naht per
+  Versatz in die Mitte legen und übermalen (Inpainting), oder SDXL nehmen.
+
+  CHORD geprüft mit der Z-Image-Kachel: `LoadImage` → `ChordLoadModel` →
+  `ChordMaterialEstimation` → `ChordNormalToHeight` liefert in 14 s Grundfarbe,
+  Normalen, Rauheit, Metall (bei Ziegeln richtig schwarz) und Höhe in 1024².
+  Die Grundfarbe ist sichtbar von Schatten befreit, Normalen und Höhe folgen
+  der Ziegelform.
 
 - **Messmodus und Vergleichskameras:** `?messen`, `?blick=neuegasse`,
   `?tage=14` und `npm run vergleich -- <name>` (siehe README).
