@@ -99,7 +99,8 @@ fliegt sie dorthin zurück, wo sie vorher stand.
   gegen Ratsmitglieder. Wer zu gierig greift, wird bei einer Rechnungsprüfung
   ertappt, verliert das Amt und zahlt das Anderthalbfache zurück. Wird Meister
   Wolters Tischlerei ruiniert, schließt sie eine Weile – der Markt gehört dann
-  dir.
+  dir. Die Turmuhr zeigt die Spielzeit; am Fuß des Rathausfensters lässt sie
+  sich auf die Uhrzeit deines Rechners umstellen (dann mit Sekundenzeiger).
 - **Übersicht** (links oben): Zustand der Werkstatt und des Karrens mit
   Ladung und Fortschritt, dein Amt und anstehende Wahlen. Das Auge heftet die Kamera an den Karren.
 - **Zeit:** Leertaste hält an, `1`, `2`, `3` wählen die Geschwindigkeit. Nachts

@@ -45,6 +45,9 @@ export interface Host {
   sleep(): void;
   autoSleep(): boolean;
   setAutoSleep(on: boolean): void;
+  /** Turmuhr zeigt die Uhrzeit des Rechners statt der Spielzeit */
+  realClock(): boolean;
+  setRealClock(on: boolean): void;
 }
 
 const SPEEDS: [number, string, string][] = [
@@ -404,6 +407,10 @@ export class Interface {
       case 'daily-cancel': game.cancelDaily(); break;
 
       case 'hall-tab': this.hallTab = arg as HallTab; break;
+      case 'tower-clock':
+        this.host.setRealClock(!this.host.realClock());
+        this.flash(this.host.realClock() ? 'Die Turmuhr geht jetzt nach deiner eigenen Uhr – mit Sekundenzeiger.' : 'Die Turmuhr zeigt wieder die Zeit in Coepenick.');
+        break;
       case 'apply': this.report(game.apply(Number(arg))); break;
       case 'withdraw': game.withdraw(Number(arg)); break;
       case 'donate': this.report(game.donate()); break;
@@ -455,6 +462,8 @@ export class Interface {
       'sleep.tip': game.canSleep ? 'Bis zum nächsten Morgen (N)' : `Bis zum Morgen springen geht nach Ladenschluss (ab ${SHOP_CLOSE} Uhr)`,
       'sleep.auto': this.host.autoSleep(),
       'sleep.auto.text': this.host.autoSleep() ? 'Nachtsprung: an' : 'Nachtsprung: aus',
+      'clock.real': this.host.realClock(),
+      'clock.text': this.host.realClock() ? 'deine Uhrzeit' : 'Spielzeit',
     };
     for (const [value] of SPEEDS) v[`speed.${value}`] = speed === value;
     this.overviewValues(game, v);
@@ -1009,7 +1018,9 @@ export class Interface {
     const tabs = HALL_TABS.map(([tab, image, label]) =>
       `<button data-do="hall-tab" data-arg="${tab}" data-on="ht.${tab}">${icon(image)}${label}</button>`).join('');
     const sheet = { aemter: () => this.offices(game), rat: () => this.councilSheet(game), amt: () => this.officeSheet(game) }[this.hallTab]();
-    return this.frame('Rathaus', 'Ämter, Rat und Stadtkasse', `<nav class="reiter">${tabs}</nav><div class="blatt">${sheet}</div>`);
+    const clock = `<div class="turmuhr">${icon('uhr')}<span>Die Turmuhr zeigt</span>
+      <button class="knopf blass" data-do="tower-clock" data-on="clock.real" data-t="clock.text" title="Umschalten zwischen der Zeit im Spiel und der Uhrzeit deines Rechners"></button></div>`;
+    return this.frame('Rathaus', 'Ämter, Rat und Stadtkasse', `<nav class="reiter">${tabs}</nav><div class="blatt">${sheet}</div>${clock}`);
   }
 
   private offices(game: Game): string {

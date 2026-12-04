@@ -406,3 +406,8 @@ small.gut { color: var(--gruen); font-style: italic; }
 .vorteile { margin: 0 0 8px 18px; font-size: 16px; }
 .vorteile li { list-style: '– '; }
 .mass > b { font-weight: 400; margin-left: auto; }
+
+/* Turmuhr: Wahl zwischen Spielzeit und Uhrzeit des Rechners, am Fuß des Rathausfensters */
+.turmuhr { display: flex; align-items: center; gap: 8px; padding: 7px 16px 10px; border-top: 1px solid rgba(43, 29, 18, 0.25); font-size: 15px; font-style: italic; }
+.turmuhr .bild { width: 18px; height: 18px; }
+.turmuhr .knopf { margin-left: auto; font-style: normal; }

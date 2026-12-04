@@ -141,6 +141,9 @@ const routes = createRouteOverlay(scene);
 const SLEEP_KEY = 'coepenick.nachtsprung';
 let autoSleep = persistent && localStorage.getItem(SLEEP_KEY) !== 'aus';
 let sleeping = false;
+// Turmuhr: Spielzeit oder (als Spielerei) die Uhrzeit deines Rechners; wird gemerkt
+const CLOCK_KEY = 'coepenick.turmuhr';
+let realClock = persistent && localStorage.getItem(CLOCK_KEY) === 'echt';
 const veil = document.createElement('div');
 veil.className = 'nachtschleier';
 veil.innerHTML = '<span>Die Nacht vergeht …</span>';
@@ -334,6 +337,7 @@ function placeSigns() {
 Promise.all([createTown(scene), createAgents(scene)]).then(([createdTown, createdAgents]) => {
   loading(0.86, 'Die Gassen füllen sich …');
   town = createdTown;
+  town.setRealClock(realClock);
   agents = createdAgents;
   resize();
 
@@ -372,6 +376,12 @@ Promise.all([createTown(scene), createAgents(scene)]).then(([createdTown, create
     setAutoSleep: (on) => {
       autoSleep = on;
       try { localStorage.setItem(SLEEP_KEY, on ? 'an' : 'aus'); } catch { /* ohne Speicher gilt es nur für diese Sitzung */ }
+    },
+    realClock: () => realClock,
+    setRealClock: (on) => {
+      realClock = on;
+      town.setRealClock(on);
+      try { localStorage.setItem(CLOCK_KEY, on ? 'echt' : 'spiel'); } catch { /* ohne Speicher gilt es nur für diese Sitzung */ }
     },
   });
   window.addEventListener('pagehide', save);

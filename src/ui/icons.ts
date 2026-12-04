@@ -43,6 +43,7 @@ const PATHS: Record<string, string> = {
   rathaus: '<path d="M3 21V11l4-3 4 3v10z" class="f"/><path d="M11 21V9h7v12z" class="f"/><path d="M14.500 2l-2.500 5h5z" class="f"/><path d="M12 7h5M5.500 21v-4h3v4M14.500 13.500v2M5 12.500h4"/><circle cx="14.500" cy="10.500" r="1.200"/>',
   waage: '<path d="M12 3v17M7 21h10M4 7h16"/><path d="M4 7l-2.500 6h5zM20 7l-2.500 6h5z" class="f"/><circle cx="12" cy="4.500" r="1.200" class="f"/>',
   siegel: '<circle cx="12" cy="10" r="6.500" class="f"/><path d="M8.500 15.500L7 21.500l5-2.500 5 2.500-1.500-6"/><path d="M9.500 10l1.800 1.800 3.500-3.600"/>',
+  uhr: '<circle cx="12" cy="12" r="8.500" class="f"/><path d="M12 6.500V12l3.500 2.500"/><path d="M12 3.500v1.300M20.500 12h-1.300M12 20.500v-1.300M3.500 12h1.300"/>',
   muenze: '<circle cx="12" cy="12" r="8.500" class="f"/><circle cx="12" cy="12" r="5.800"/><path d="M12 8.500v7M8.500 12h7"/>',
   karren: '<path d="M2.500 6.500h13.500v6H2.500z" class="f"/><circle cx="9" cy="16" r="4.200"/><path d="M9 11.800v8.400M4.800 16h8.400M16 12l6-2.500"/>',
   hobel: '<path d="M2.500 17h19v-3.500h-4.500l-2-5h-5l-1.200 5H2.500z" class="f"/><path d="M12.500 8.500L11 13.500M17 13.500c.200-2 1.500-3 3.200-2.600"/>',

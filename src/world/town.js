@@ -322,10 +322,11 @@ const TOWER = { x: 4.95, y: -8.55, half: 2.1, clock: 20.6 };
 /** Zeiger der vier Turmuhren; jede Gruppe blickt mit +z aus der Wand. */
 function createTowerClocks(scene, ground) {
   const metal = new THREE.MeshStandardMaterial({ color: 0x1d1a17, roughness: 0.5, metalness: 0.4 });
-  const hand = (length, width) => {
+  const red = new THREE.MeshStandardMaterial({ color: 0x9c3a22, roughness: 0.45, metalness: 0.5 });
+  const hand = (length, width, material = metal, tail = 0.12) => {
     const geometry = new THREE.BoxGeometry(width, length, 0.03);
-    geometry.translate(0, length / 2 - 0.12, 0);
-    const mesh = new THREE.Mesh(geometry, metal);
+    geometry.translate(0, length / 2 - tail, 0);
+    const mesh = new THREE.Mesh(geometry, material);
     mesh.castShadow = false;
     return mesh;
   };
@@ -342,11 +343,15 @@ function createTowerClocks(scene, ground) {
     const hour = hand(0.62, 0.1);
     const minute = hand(0.92, 0.065);
     minute.position.z = 0.03;
-    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.08, 10).rotateX(Math.PI / 2), metal);
+    // Sekundenzeiger nur, wenn die Uhr deine echte Uhrzeit zeigt
+    const second = hand(1.02, 0.045, red, 0.25);
+    second.position.z = 0.06;
+    second.visible = false;
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.1, 10).rotateX(Math.PI / 2), metal);
     hub.position.z = 0.05;
-    group.add(hour, minute, hub);
+    group.add(hour, minute, second, hub);
     scene.add(group);
-    clocks.push({ hour, minute });
+    clocks.push({ hour, minute, second });
   }
   return clocks;
 }
@@ -385,6 +390,7 @@ export async function createTown(scene) {
   );
   homes.push({ glow: rathausGlow, index: 0, level: 0, lightsOn: 0.1, bedtime: 23.5 });
   const clocks = createTowerClocks(scene, ground);
+  let realClock = false;
   const workshop = createWorkshop(scene, models, layout.workshops[0], ground, homes);
 
   // Markt: Brunnen und Stände
@@ -482,6 +488,11 @@ export async function createTown(scene) {
       const moved = workshop.set(state);
       if (moved) moveWorkshopSmoke(moved);
     },
+    /** Turmuhr: true zeigt die Uhrzeit des Rechners (mit Sekundenzeiger), false die Spielzeit. */
+    setRealClock(on) {
+      realClock = on;
+      for (const clock of clocks) clock.second.visible = on;
+    },
     /** Für die Größe der Rauchpartikel: Höhe des Zeichenpuffers und Blickwinkel der Kamera. */
     setViewport(height, fovDegrees) {
       smoke.material.uniforms.uScale.value = height / (2 * Math.tan(THREE.MathUtils.degToRad(fovDegrees) / 2));
@@ -501,12 +512,21 @@ export async function createTown(scene) {
       }
       for (const attribute of changed) attribute.needsUpdate = true;
 
-      // Turmuhr: Stundenzeiger zweimal am Tag rundum, Minutenzeiger jede Stunde
-      const hourAngle = ((hours % 12) / 12) * Math.PI * 2;
-      const minuteAngle = (hours % 1) * Math.PI * 2;
+      // Turmuhr: Stundenzeiger zweimal am Tag rundum, Minutenzeiger jede Stunde.
+      // Mit echter Uhrzeit springt der Sekundenzeiger im Sekundentakt.
+      let clockHours = hours;
+      let seconds = 0;
+      if (realClock) {
+        const now = new Date();
+        seconds = now.getSeconds();
+        clockHours = now.getHours() + now.getMinutes() / 60 + seconds / 3600;
+      }
+      const hourAngle = ((clockHours % 12) / 12) * Math.PI * 2;
+      const minuteAngle = (clockHours % 1) * Math.PI * 2;
       for (const clock of clocks) {
         clock.hour.rotation.z = -hourAngle;
         clock.minute.rotation.z = -minuteAngle;
+        clock.second.rotation.z = -(seconds / 60) * Math.PI * 2;
       }
 
       lanternLevel += ((night > 0.35 ? 1 : 0) - lanternLevel) * Math.min(1, dt);
