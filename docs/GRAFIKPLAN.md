@@ -36,17 +36,30 @@ Speicher im Blick behalten.
    Claude Workflows starten und Bilder abholen kann. Welcher ComfyUI-MCP am
    besten passt, prüfen wir beim Einrichten; zur Not genügt ein kleines eigenes
    Skript gegen die HTTP-API (`/prompt`, `/history`, `/view`).
-3. **Bildmodelle – auf die Lizenz achten**, weil die Texturen ins Spiel
-   wandern:
-   - SDXL-Basis (OpenRAIL++) oder FLUX.1 [schnell] (Apache 2.0) sind für ein
-     veröffentlichtes Spiel unbedenklicher als Modelle mit
-     Nicht-kommerziell-Lizenz (etwa FLUX.1 [dev]).
-   - Für kachelbare Texturen einen Knoten, der die Faltung zirkulär auffüllt
-     („seamless“/„tiling“-Knoten), oder ersatzweise Versatz und Übermalen der
-     Nahtstellen.
-   - Für Normalen-, Höhen- und Rauheitskarten aus dem Farbbild: DeepBump
-     (Blender-Add-on) oder Marigold (Normalen, Zerlegung in Grundfarbe und
-     Rauheit). Welche Fassung auf der 4090 sauber läuft, beim Einrichten testen.
+3. **Bildmodelle.** Das Spiel ist rein privat (für uns zu Hause, nicht
+   verkauft, nicht veröffentlicht). Damit zählen Qualität und Tempo auf der
+   4090; Lizenzen mit „nicht kommerziell“ sind kein Hindernis. Auswahl
+   (Stand Dezember 2026, beim Einrichten gegen die aktuelle Fassung prüfen):
+
+   | Aufgabe | Modell | Lizenz | Warum |
+   | --- | --- | --- | --- |
+   | Grundtexturen, beste Qualität | **FLUX.2 [dev]**, auf 24 GB als GGUF-Quantisierung (etwa Q4_K_M/Q5) oder FP8, Textkodierer in den Arbeitsspeicher | FLUX Non-Commercial – privat erlaubt | stärkste Bildqualität und Treue zum Auftrag unter den offenen Modellen |
+   | schnelles Ausprobieren, viele Kandidaten | **Z-Image Turbo** (6B) | Apache 2.0 | wenige Schritte, passt bequem in 24 GB |
+   | sicher kachelbar | **SDXL 1.0** mit Knoten für zirkuläres Auffüllen (ComfyUI-seamless-tiling) | OpenRAIL++ | Kacheln funktioniert bei SDXL verlässlich; bei FLUX und Z-Image ist das lokal erst zu testen, sonst Nähte per Versatz und Übermalen schließen |
+   | PBR-Karten aus dem Farbbild (Grundfarbe, Normalen, Höhe, Rauheit) | **Ubisoft CHORD** mit den offiziellen ComfyUI-Knoten | Ubisoft ML License, nur Forschung | für Spieltexturen gebaut, liefert alle Karten auf einmal |
+   | PBR-Karten, Ersatz | StableMaterials (ComfyUI-Knoten) oder DeepBump (Blender) | OpenRAIL bzw. GPL | falls CHORD hakt oder du bei der Lizenz ganz sauber bleiben willst |
+
+   Ablauf je Texturensatz: Kandidaten mit Z-Image Turbo suchen, den besten
+   Auftrag mit FLUX.2 [dev] in hoher Qualität erzeugen (oder mit SDXL, wenn die
+   Kachelung sonst nicht sitzt), dann mit CHORD in Karten zerlegen.
+
+   Zwei Hinweise: CHORDs Lizenz nennt ausdrücklich nur Forschung; ein privates
+   Spiel ist damit praktisch unbedenklich, aber nicht wörtlich gedeckt. Und das
+   Spiel ist über GitHub Pages öffentlich erreichbar, wer die Adresse kennt –
+   das bleibt nichtkommerziell und ist für FLUX.2 [dev] in Ordnung. Soll es
+   ganz privat sein, lässt sich das Repository auf privat stellen; dann
+   läuft das Spiel nur noch lokal (`npm run dev`) – je nach GitHub-Tarif
+   kann Pages für private Repositorys entfallen.
 4. **Ablage:** Rohbilder in `assets/texturen/roh/` (nicht ins Repository, per
    `.gitignore`), fertige Sätze als KTX2 in `public/textures/`. Wird das
    Repository damit zu groß, kommen die Quellbilder in Git LFS.
@@ -199,8 +212,9 @@ aus `?messen`, Commit mit Vergleichsbild in `docs/`.
 
 ## 10. Risiken
 
-- **Lizenz der Bildmodelle:** Nur Modelle verwenden, deren Lizenz die
-  Verwendung der Bilder in einem veröffentlichten Spiel erlaubt.
+- **Lizenz der Bildmodelle:** für den privaten Gebrauch geklärt (siehe
+  Abschnitt 1). Würde das Spiel je verkauft, müssten FLUX.2 [dev] und CHORD
+  ersetzt oder lizenziert werden.
 - **Nähte und Wiederholung:** Große Flächen (Wiese, Putz) zeigen Kachelmuster;
   dagegen helfen eine zweite, gedrehte Kachelebene, Variation je Haus und die
   Schmutzmasken.
