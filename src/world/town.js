@@ -381,9 +381,64 @@ function createTowerClocks(scene, ground) {
   return clocks;
 }
 
-export async function createTown(scene) {
+/**
+ * Prüftextur für die UVs der Modelle (?uvtest): ein Feld je Meter, geviertelt,
+ * mit Achtelmeter-Raster; der Pfeil zeigt nach +v, die rote Kante liegt bei u = 0,
+ * die grüne bei v = 0. channel 1 zeigt statt der Kachel-UVs den Kanal für die
+ * eingebackene Verdeckung (0..1 über das ganze Modell).
+ */
+function uvTestTexture(channel) {
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const c = canvas.getContext('2d');
+  for (let i = 0; i < 2; i++) {
+    for (let j = 0; j < 2; j++) {
+      c.fillStyle = (i + j) % 2 ? '#d9d4c8' : '#8d8a84';
+      c.fillRect(i * size / 2, j * size / 2, size / 2, size / 2);
+    }
+  }
+  c.strokeStyle = 'rgba(40,40,40,.45)';
+  c.lineWidth = 2;
+  for (let k = 1; k < 8; k++) {
+    c.beginPath();
+    c.moveTo(k * size / 8, 0); c.lineTo(k * size / 8, size);
+    c.moveTo(0, k * size / 8); c.lineTo(size, k * size / 8);
+    c.stroke();
+  }
+  c.fillStyle = '#c0392b';
+  c.fillRect(0, 0, 10, size); // u = 0
+  c.fillStyle = '#2e8b57';
+  c.fillRect(0, size - 10, size, 10); // v = 0 (unten)
+  c.fillStyle = '#1d3557';
+  c.beginPath();
+  c.moveTo(size / 2, 60); c.lineTo(size / 2 + 70, 190); c.lineTo(size / 2 + 22, 190);
+  c.lineTo(size / 2 + 22, 440); c.lineTo(size / 2 - 22, 440); c.lineTo(size / 2 - 22, 190); c.lineTo(size / 2 - 70, 190);
+  c.fill();
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.flipY = false; // wie Texturen aus glTF
+  texture.anisotropy = 16;
+  texture.channel = channel;
+  if (channel === 1) texture.repeat.set(16, 16); // sonst wäre ein Feld so groß wie das ganze Modell
+  return texture;
+}
+
+/** uvTest: null, 'kachel' (UV-Kanal 0) oder 'verdeckung' (UV-Kanal 1) */
+export async function createTown(scene, { uvTest = null } = {}) {
   const loader = new GLTFLoader();
   const loaded = await Promise.all(MODELS.map((name) => loader.loadAsync(`${import.meta.env.BASE_URL}models/${name}.glb`)));
+  if (uvTest) {
+    const texture = uvTestTexture(uvTest === 'verdeckung' ? 1 : 0);
+    for (const gltf of loaded) {
+      gltf.scene.traverse((node) => {
+        if (!node.isMesh || !node.geometry.attributes[texture.channel ? 'uv1' : 'uv']) return;
+        node.material.map = texture;
+        node.material.color.set(0xffffff);
+      });
+    }
+  }
   const models = Object.fromEntries(MODELS.map((name, i) => [name.split('/')[1], loaded[i]]));
   const layout = createLayout();
   const ground = TOWN_HEIGHT - 0.05;

@@ -154,6 +154,7 @@ Spiel beginnt neu. Über die Adresszeile:
 | `?auge=x,y,z&ziel=x,y,z` | freie Kameraposition |
 | `?q=niedrig` | Grafikstufe für diesen Besuch: `niedrig`, `mittel`, `hoch`, `ultra` |
 | `?messen` | Messfahrt: 30 Sekunden feste Kamerafahrt (Gesamtansicht, Markt, Lange Gasse, Fluss, Neubauviertel) als Probespiel um 12 Uhr; schreibt Bildzeiten, Zeichenaufrufe, Dreiecke und Speicher in die Konsole und nach `window.coepenick.messung` |
+| `?uvtest` | Schachbrett statt Farben auf allen Modellen: ein Feld je Meter, Pfeil nach +v – prüft die Kachel-UVs aus dem Baukasten; `?uvtest=verdeckung` zeigt den zweiten UV-Kanal (für eingebackene Verdeckung) |
 
 ## Prüfen
 

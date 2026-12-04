@@ -118,7 +118,8 @@ def build_asset(name: str) -> str:
     path = _asset_path(name)
     kit.reset_scene()
     log = _run(path.read_text(encoding="utf-8"), str(path))
-    kit.join_all(Path(name).name)
+    # Figuren und Bewuchs brauchen keinen Kanal für eingebackene Verdeckung
+    kit.join_all(Path(name).name, verdeckung=Path(name).parts[0] not in ("figures", "nature"))
     result = _export(name)
     if log:
         result["log"] = log

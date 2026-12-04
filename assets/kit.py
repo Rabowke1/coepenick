@@ -2,7 +2,9 @@
 
 Konventionen: 1 Einheit = 1 Meter, Z zeigt nach oben, Ursprung liegt mittig
 auf Bodenhöhe, die Vorderseite eines Gebäudes zeigt nach -Y.
-Stil: Low-Poly, flache Materialfarben, keine Texturen (kommen später).
+Stil: Low-Poly, flache Materialfarben. Texturen legt erst das Spiel über den
+Materialnamen auf; die UV-Koordinaten dafür entstehen beim Zusammenfügen
+(`join_all`) als Weltmaß-Projektion, siehe `uv_weltmass`.
 """
 
 from __future__ import annotations
@@ -12,6 +14,9 @@ import math
 import bmesh
 import bpy
 from mathutils import Vector
+
+UV_KACHEL = "UVMap"        # Kanal 0: Kacheltexturen, 1 UV-Einheit = 1 Meter
+UV_VERDECKUNG = "verdeckung"  # Kanal 1: überlappungsfrei in 0..1, für eingebackene Verdeckung
 
 
 # ---------------------------------------------------------------- Szene
@@ -37,17 +42,92 @@ def select_meshes() -> None:
         bpy.context.view_layer.objects.active = objs[0]
 
 
-def join_all(name: str) -> None:
-    """Verschmilzt alle Meshes zu einem Objekt (ein Draw-Call je Material)."""
+def join_all(name: str, verdeckung: bool = True) -> None:
+    """Verschmilzt alle Meshes zu einem Objekt (ein Draw-Call je Material).
+
+    Vorher bekommt jedes Teil UVs im Weltmaß; `verdeckung` legt danach den
+    zweiten, überlappungsfreien UV-Kanal an.
+    """
     objs = meshes()
     if not objs:
         return
+    bpy.context.view_layer.update()  # Matrizen frisch erzeugter Objekte sind sonst veraltet
+    for obj in objs:
+        uv_weltmass(obj)
     select_meshes()
     if len(objs) > 1:
         bpy.ops.object.join()
     obj = bpy.context.view_layer.objects.active
     bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
     obj.name = obj.data.name = name
+    if verdeckung:
+        uv_verdeckung(obj)
+
+
+# ------------------------------------------------------------------ UVs
+
+def uv_weltmass(obj) -> None:
+    """UVs als Weltmaß-Projektion je Fläche: 1 Meter = 1 UV-Einheit.
+
+    Gerechnet wird im gedrehten Rahmen des Objekts (ohne dessen Maßstab), bei
+    ungedrehten Teilen also in Weltkoordinaten – Wand, Giebel und Geschosse
+    eines Hauses schließen damit ohne Versatz aneinander an.
+
+    - senkrechte und geneigte Flächen: u waagerecht entlang der Fläche, v in
+      der Fläche nach oben. Auf Dächern läuft v die Neigung hinauf (wahre
+      Länge), Ziegelreihen liegen also quer zur Neigung.
+    - waagerechte Flächen: u = x, v = y.
+    - Stäbe (`kit.box` mit einer Kante von mindestens vierfacher Länge der
+      nächsten): u entlang des Stabs, damit die Holzmaserung längs läuft.
+      `kit.beam` liegt immer entlang seiner eigenen x-Achse und erfüllt das
+      auch ohne diese Regel.
+    """
+    mesh = obj.data
+    world = obj.matrix_world
+    frame = world.to_quaternion().to_matrix().transposed()  # Welt → gedrehter Objektrahmen
+    normal_matrix = frame @ world.to_3x3().inverted_safe().transposed()
+    points = [frame @ (world @ v.co) for v in mesh.vertices]
+
+    stab = None
+    if obj.get("kit_box") and points:
+        dims = [max(p[i] for p in points) - min(p[i] for p in points) for i in range(3)]
+        order = sorted(range(3), key=lambda i: dims[i], reverse=True)
+        if dims[order[0]] >= 4 * dims[order[1]]:
+            stab = Vector([1.0 if i == order[0] else 0.0 for i in range(3)])
+
+    layer = mesh.uv_layers.get(UV_KACHEL) or mesh.uv_layers.new(name=UV_KACHEL)
+    up = Vector((0.0, 0.0, 1.0))
+    for poly in mesh.polygons:
+        n = (normal_matrix @ poly.normal).normalized()
+        if stab is not None and abs(n.dot(stab)) < 0.9:
+            t = stab
+            b = n.cross(t).normalized()
+        elif abs(n.z) > 0.999:
+            t, b = Vector((1.0, 0.0, 0.0)), Vector((0.0, 1.0, 0.0))
+        else:
+            t = up.cross(n).normalized()
+            b = n.cross(t)
+        for index in poly.loop_indices:
+            p = points[mesh.loops[index].vertex_index]
+            layer.data[index].uv = (p.dot(t), p.dot(b))
+
+
+def uv_verdeckung(obj) -> None:
+    """Zweiter UV-Kanal: alle Flächen überlappungsfrei in 0..1 (für eingebackene Verdeckung)."""
+    mesh = obj.data
+    kachel = mesh.uv_layers[UV_KACHEL]
+    layer = mesh.uv_layers.get(UV_VERDECKUNG) or mesh.uv_layers.new(name=UV_VERDECKUNG)
+    mesh.uv_layers.active = layer
+    bpy.context.view_layer.objects.active = obj
+    bpy.ops.object.mode_set(mode="EDIT")
+    try:
+        bpy.ops.mesh.select_all(action="SELECT")
+        bpy.ops.uv.smart_project(angle_limit=math.radians(66), island_margin=0.004,
+                                 area_weight=0.0, correct_aspect=True, scale_to_bounds=False)
+    finally:
+        bpy.ops.object.mode_set(mode="OBJECT")
+    mesh.uv_layers.active = kachel
+    kachel.active_render = True
 
 
 def scene_stats(detail: bool = False) -> dict:
@@ -89,6 +169,7 @@ def box(name: str, size, loc, material, rot=(0.0, 0.0, 0.0)):
     obj = bpy.context.active_object
     obj.name = name
     obj.scale = size
+    obj["kit_box"] = True  # für die Stabregel in uv_weltmass
     obj.data.materials.append(material)
     return obj
 

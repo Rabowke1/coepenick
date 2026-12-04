@@ -136,6 +136,32 @@ Speicher im Blick behalten.
 - Prüfen: alle Modelle neu bauen (`build_asset`), Schachbrett-Testtextur im
   Spiel, Texeldichte und Nähte an Giebel, Traufe und Krüppelwalm ansehen.
 
+### Stand (4. Dezember 2026, Schritt 2 erledigt)
+
+- **Kachel-UVs (Kanal 0):** `kit.uv_weltmass` rechnet sie beim Zusammenfügen
+  (`kit.join_all`) für jedes Teil – nicht in den einzelnen Bausteinen, damit
+  auch Zylinder, Kegel und die frei gebauten Teile von Rathaus und Werkhalle
+  dabei sind. Regel je Fläche: u waagerecht entlang der Fläche, v in der Fläche
+  nach oben (auf Dächern die Neigung hinauf), waagerechte Flächen u = x, v = y.
+  Gerechnet wird im gedrehten Rahmen des Teils: Balken aus `kit.beam` haben u
+  entlang ihrer Länge, lange Quader aus `kit.box` (eine Kante ≥ 4× die
+  nächste) ebenfalls. Ungedrehte Teile liegen in Weltkoordinaten, Wand,
+  Geschosse und Giebel schließen also ohne Versatz an.
+- **Verdeckungs-UVs (Kanal 1):** `kit.uv_verdeckung` (Smart UV Project,
+  überlappungsfrei in 0..1) für Gebäude, Requisiten und Ausstattung; Figuren
+  und Bewuchs bekommen ihn nicht.
+- **Geprüft:** alle 39 Modelle neu gebaut; am exportierten Modell gemessen
+  ist die UV-Fläche jedes Dreiecks gleich seiner Fläche in Metern (Abweichung
+  höchstens 1 %, an den leicht windschiefen Flächen des Krüppelwalms). Im Spiel
+  mit `?uvtest` angesehen: Felder quadratisch, Pfeile an Wänden nach oben, auf
+  Dächern zum First. Modelle zusammen 4,2 MB statt 3,5 MB.
+- **Für die Texturen in Schritt 3 heißt das:** Holz mit Maserung entlang u
+  (waagerecht im Bild), Ziegelreihen und Strohlagen waagerecht im Bild, Putz
+  und Stein ohne Richtung. Türen, Läden und Bretterwände sind keine Stäbe –
+  dort stehen Bohlen im Bild senkrecht.
+- **Messwerte unverändert** (`docs/messwerte/02-uv.json`): Median 9,2 ms, 653
+  Zeichenaufrufe, 9,1 Mio. Dreiecke.
+
 ## 3. Phase B – Texturensätze aus ComfyUI
 
 Jeder Satz: Grundfarbe, Normalen, Rauheit (Umgebungsverdeckung, wo sinnvoll),

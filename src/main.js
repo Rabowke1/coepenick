@@ -323,7 +323,9 @@ function placeSigns() {
   }
 }
 
-Promise.all([createTown(scene), createAgents(scene)]).then(([createdTown, createdAgents]) => {
+// ?uvtest zeigt die Kachel-UVs der Modelle als Schachbrett, ?uvtest=verdeckung den zweiten UV-Kanal
+const uvTest = params.has('uvtest') ? (params.get('uvtest') === 'verdeckung' ? 'verdeckung' : 'kachel') : null;
+Promise.all([createTown(scene, { uvTest }), createAgents(scene)]).then(([createdTown, createdAgents]) => {
   loading(0.86, 'Die Gassen füllen sich …');
   town = createdTown;
   town.setRealClock(settings.turmuhr === 'echt');
