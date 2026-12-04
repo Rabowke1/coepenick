@@ -33,9 +33,9 @@ Speicher im Blick behalten.
    Pfad liegen; der Blender-MCP-Server aus `tools/blender_mcp/` wird wie in der
    README eingetragen.
 2. **ComfyUI** mit API auf `127.0.0.1:8188` und einem MCP-Server dafür, damit
-   Claude Workflows starten und Bilder abholen kann. Welcher ComfyUI-MCP am
-   besten passt, prüfen wir beim Einrichten; zur Not genügt ein kleines eigenes
-   Skript gegen die HTTP-API (`/prompt`, `/history`, `/view`).
+   Claude Workflows starten und Bilder abholen kann. Es ist ein kleiner eigener
+   Server gegen die HTTP-API geworden (`/prompt`, `/history`, `/view`), siehe
+   „Stand der Einrichtung“.
 3. **Bildmodelle.** Das Spiel ist rein privat (für uns zu Hause, nicht
    verkauft, nicht veröffentlicht). Damit zählen Qualität und Tempo auf der
    4090; Lizenzen mit „nicht kommerziell“ sind kein Hindernis. Auswahl
@@ -65,6 +65,41 @@ Speicher im Blick behalten.
    Repository damit zu groß, kommen die Quellbilder in Git LFS.
 5. **Werkzeuge für das Packen:** `@gltf-transform/cli` und `toktx` (KTX-Software)
    für KTX2/Basis-Kompression und Mipmaps.
+
+### Stand der Einrichtung (4. Dezember 2026)
+
+- **ComfyUI** 0.47.0 läuft auf `127.0.0.1:8188` (Stability Matrix, RTX 4090).
+  Modelle liegen unter `E:/temp/Data/Models/`.
+- **ComfyUI-MCP:** eigener Server `tools/comfy_mcp/server.py`, als `comfyui`
+  in `.mcp.json` eingetragen (Werkzeuge siehe README). Geprüft mit
+  `tools/comfy_mcp/smoke_test.py` und einem Kachel-Workflow über
+  `queue_workflow`.
+- **Erweiterungen** in `custom_nodes`: `ComfyUI-seamless-tiling` (Knoten
+  `SeamlessTile`, `CircularVAEDecode`, `OffsetImage` zum Prüfen der Nähte) und
+  `ComfyUI-Chord` (`ChordLoadModel`, `ChordMaterialEstimation` mit Grundfarbe,
+  Normalen, Rauheit, Metall; `ChordNormalToHeight`). `ComfyUI-GGUF` war schon da.
+  Für CHORD kamen `diffusers` (ohne Abhängigkeiten, damit `huggingface_hub`
+  2.x bleibt) und `omegaconf` in die ComfyUI-Umgebung.
+- **Modelle:**
+
+  | Modell | Datei | Ordner |
+  | --- | --- | --- |
+  | SDXL 1.0 | `sd_xl_base_1.0.safetensors` | `StableDiffusion` |
+  | Z-Image Turbo | `z_image_turbo_bf16.safetensors`, Textkodierer `qwen_3_4b.safetensors`, VAE `ae.safetensors` (FLUX.1-VAE, schon vorhanden) | `DiffusionModels`, `TextEncoders`, `VAE` |
+  | FLUX.2 [dev] | `flux2-dev-Q4_K_M.gguf` (18,7 GB, passt mit Luft in 24 GB), Textkodierer `mistral_3_small_flux2_fp8.safetensors`, VAE `flux2-vae.safetensors` | `DiffusionModels`, `TextEncoders`, `VAE` |
+  | CHORD | `chord_v1.safetensors` – **fehlt noch**: Das Repository `Ubisoft/ubisoft-laforge-chord` bei Hugging Face verlangt Anmeldung und Zustimmung zur Lizenz; danach die Datei nach `StableDiffusion` legen | `StableDiffusion` |
+
+- **Messmodus und Vergleichskameras:** `?messen`, `?blick=neuegasse`,
+  `?tage=14` und `npm run vergleich -- <name>` (siehe README).
+- **Ausgangswerte** (ultra, Fenster 2560×1440, gerechnet in 3840×2160 mit
+  MSAA 8×, Schattenkarte 8192, RTX 4090, Messfahrt 30 s, 14 Tage Zuzug):
+  Bildzeit im Mittel 13,5 ms (Median 9,2, p95 39,3, p99 64,0), 74 Bilder/s,
+  GPU 13,4 ms, 653 Zeichenaufrufe und 9,1 Mio. Dreiecke je Bild über alle
+  Durchgänge. Einzelwerte: `docs/messwerte/01-ausgang.json`, Bilder:
+  `docs/vergleich/01-ausgang.jpg`. Auffällig sind die Ausreißer (p95 gut das
+  Vierfache des Medians) und die Dreieckszahl; beides gehört in Schritt 11.
+- **Offen aus Abschnitt 1:** `toktx` und `@gltf-transform/cli` (Punkt 5)
+  kommen mit Schritt 3, wenn die ersten Texturen gepackt werden.
 
 ## 2. Phase A – UV-Koordinaten im Baukasten (Grundlage für alles Weitere)
 

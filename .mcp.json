@@ -3,6 +3,10 @@
     "blender": {
       "command": "uv",
       "args": ["run", "--project", "tools", "python", "tools/blender_mcp/server.py"]
+    },
+    "comfyui": {
+      "command": "uv",
+      "args": ["run", "--project", "tools", "python", "tools/comfy_mcp/server.py"]
     }
   }
 }

@@ -182,7 +182,7 @@ Das verbindet alle vier Berufe zu einem gemeinsamen Kreislauf.
 | --- | --- | --- |
 | 3D-Modelle, Vorschau, glTF-Export | `blender` (eigener Server, in `.mcp.json` eingetragen) | läuft |
 | Sichtprüfung im Browser | Playwright (Bildschirmfotos der laufenden Szene) | läuft |
-| Texturen, Symbole, Porträts | ComfyUI-MCP auf dem Rechner zu Hause (4090) | vorhanden, noch nicht angebunden |
+| Texturen, Symbole, Porträts | `comfyui` (eigener Server, in `.mcp.json` eingetragen) gegen ComfyUI auf dem Rechner zu Hause (4090) | läuft |
 | Geräusche und Musik | lokales Audiomodell | später, noch nicht geprüft |
 
 Arbeitsweise für jedes Modell: Skript unter `assets/` schreiben → `build_asset`

@@ -149,9 +149,11 @@ Spiel beginnt neu. Über die Adresszeile:
 | `?neu` | Spielstand verwerfen und neu beginnen |
 | `?zeit=19` | neues Spiel, vorgespult bis zu dieser Uhrzeit, ohne Spielstand und ohne gemerkte Einstellungen (für Tests und Bilder) |
 | `?tempo=0` | Geschwindigkeit beim Start: `0` (Pause), `1`, `3`, `10` |
-| `?blick=markt` | Kamera: `markt`, `tischlerei`, `fluss`, `nordufer`, `stadt` |
+| `?tage=14` | im Probespiel (`?zeit`, `?messen`) so viele Tage vorspulen – mit Zuzug und Baustellen im Neubauviertel |
+| `?blick=markt` | Kamera: `markt`, `tischlerei`, `fluss`, `neuegasse`, `stadt` (die fünf Vergleichskameras), dazu `nordufer` |
 | `?auge=x,y,z&ziel=x,y,z` | freie Kameraposition |
 | `?q=niedrig` | Grafikstufe für diesen Besuch: `niedrig`, `mittel`, `hoch`, `ultra` |
+| `?messen` | Messfahrt: 30 Sekunden feste Kamerafahrt (Gesamtansicht, Markt, Lange Gasse, Fluss, Neubauviertel) als Probespiel um 12 Uhr; schreibt Bildzeiten, Zeichenaufrufe, Dreiecke und Speicher in die Konsole und nach `window.coepenick.messung` |
 
 ## Prüfen
 
@@ -166,6 +168,27 @@ npm run typecheck
 Die Tests lassen die Simulation ohne Browser laufen: Marktpreise, Wegenetz,
 Arbeitszeiten, Stillstand der Werkstatt, Karrenfahrten mit Fahrweg,
 Spielstand.
+
+## Vergleichsbilder und Messwerte
+
+```bash
+npm run vergleich -- 02-uvs
+```
+
+Braucht den laufenden Entwicklungsserver (`npm run dev`) und Microsoft Edge.
+Nimmt die fünf Vergleichskameras bei Tag und Abend in 2560×1440 auf
+(Einzelbilder nach `previews/vergleich/<name>/`, Übersicht nach
+`docs/vergleich/<name>.jpg`), fährt dann die Messfahrt `?messen` und schreibt
+`docs/messwerte/<name>.json`. Schalter: `--q=ultra` (Grafikstufe),
+`--tage=14`, `--url=…`, `--sichtbar` (Browserfenster zeigen), `--ohne-messen`.
+
+Zu den Messwerten: Die Bildzeit ist der Abstand zwischen zwei Bildern; das
+Skript hebt dafür die Bindung an den Bildschirmtakt auf (von Hand im Browser
+misst `?messen` höchstens dessen Takt, dann zählen CPU- und GPU-Zeit).
+Zeichenaufrufe und Dreiecke sind über alle Durchgänge eines Bildes summiert
+(Schatten, Spiegelung, Szene, Verdeckung), also ein Mehrfaches der Szene.
+Ausgangsstand: [docs/messwerte/01-ausgang.json](docs/messwerte/01-ausgang.json),
+![Vergleichskameras im Ausgangsstand](docs/vergleich/01-ausgang.jpg)
 
 ## Assets bauen
 
@@ -194,6 +217,30 @@ im Projektordner an. Werkzeuge:
 `run_script` führt beliebigen Python-Code aus – den Server nur lokal und nur
 mit vertrauenswürdigen Clients betreiben.
 
+## ComfyUI-MCP-Server
+
+`.mcp.json` trägt auch den Server `comfyui` ein (`tools/comfy_mcp/server.py`).
+Er spricht mit einem lokal laufenden ComfyUI über dessen HTTP-API
+(`COMFYUI_URL`, sonst `http://127.0.0.1:8188`) und erzeugt darüber Texturen,
+Symbole und Porträts. Werkzeuge:
+
+| Werkzeug | Zweck |
+| --- | --- |
+| `system_info` | Version, Grafikkarte, freier VRAM, Warteschlange |
+| `list_models` | Modelldateien eines Ordners (`checkpoints`, `diffusion_models`, …) |
+| `search_nodes`, `node_info` | Knotenklassen finden und ihre Ein- und Ausgänge lesen |
+| `queue_workflow` | Workflow im API-Format einreihen und auf das Ergebnis warten |
+| `generate_image` | einfaches Text-zu-Bild mit einem Checkpoint |
+| `job_status`, `interrupt` | Stand eines Auftrags, laufenden Auftrag abbrechen |
+| `view_image` | Bild als verkleinerte Vorschau ansehen |
+| `save_image` | Bild unverändert ins Projekt kopieren |
+
+Prüfen der ganzen Kette (ComfyUI muss laufen):
+
+```bash
+uv run --project tools python tools/comfy_mcp/smoke_test.py
+```
+
 ## Aufbau
 
 ```
@@ -207,5 +254,8 @@ src/sim/             Simulation ohne Three.js: Waren, Markt, Wegenetz,
 src/ui/              Oberfläche: Kopfbalken, Chronik, Fenster
 src/world/           Gelände, Fluss, Himmel, Stadtplan, Stadt, Figuren,
                      Bildaufbau mit den Grafikeinstellungen (graphics.js)
-tools/blender_mcp/   MCP-Server und End-to-End-Test
+src/messen.js        Messfahrt ?messen
+tools/blender_mcp/   MCP-Server für Blender und End-to-End-Test
+tools/comfy_mcp/     MCP-Server für ComfyUI und End-to-End-Test
+tools/vergleich.mjs  Vergleichsbilder und Messwerte je Grafikstand
 ```

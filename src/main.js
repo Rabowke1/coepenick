@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { Game, TICKS_PER_DAY, TICKS_PER_HOUR } from './sim/game.ts';
 import { change, isGraphics, loadSettings, PAN_FACTOR, PRESETS, saveSettings } from './settings.ts';
+import { Messfahrt } from './messen.js';
 import { Interface } from './ui/ui.ts';
 import { createAgents } from './world/agents.js';
 import { Graphics } from './world/graphics.js';
@@ -16,10 +17,15 @@ import { River } from './world/water.js';
 // Maus: Kamera drehen (links), schieben (rechts), zoomen (Rad) · WASD oder Pfeiltasten: Karte bewegen (Umschalt: schnell)
 // Adresszeile: ?zeit=19.5 (neues Spiel, vorgespult bis zu dieser Uhrzeit, ohne Spielstand)
 //              ?tempo=0|1|3|10 (Geschwindigkeit, 0 = Pause) · ?neu (Spielstand verwerfen)
-//              ?blick=markt|tischlerei|fluss|nordufer|stadt · ?q=niedrig|mittel|hoch|ultra (Grafikstufe)
+//              ?blick=markt|tischlerei|fluss|neuegasse|nordufer|stadt · ?q=niedrig|mittel|hoch|ultra (Grafikstufe)
+//              ?tage=14 (Probespiel so viele Tage vorgespult: Zuzug und Baustellen im Neubauviertel)
+//              ?messen (Messfahrt: feste Kamerafahrt, Bildzeiten und Zeichenaufrufe in die Konsole)
 const params = new URLSearchParams(location.search);
-// Mit ?zeit läuft ein Probespiel: kein Spielstand, keine gemerkten Einstellungen
-const persistent = !params.has('zeit');
+const measuring = params.has('messen');
+// Mit ?zeit oder ?messen läuft ein Probespiel: kein Spielstand, keine gemerkten Einstellungen
+const persistent = !params.has('zeit') && !measuring;
+// Uhrzeit des Probespiels; die Messfahrt beginnt ohne Angabe um 12 Uhr
+const startHour = params.get('zeit') ?? (measuring ? '12' : null);
 function browserStore() {
   try {
     return window.localStorage;
@@ -63,21 +69,26 @@ controls.minDistance = 6;
 controls.maxDistance = 420;
 controls.enableDamping = true;
 
+// Die fünf Vergleichskameras (docs/GRAFIKPLAN.md): markt, tischlerei, fluss, neuegasse, stadt.
+// Sie bleiben unverändert, damit Bilder verschiedener Stände deckungsgleich sind.
 const VIEWS = {
   start: [[84, 50, 56], [34, 0, 0]],
   stadt: [[-70, 45, 95], [-10, 0, 5]],
   markt: [[13, 5.5, 23], [-10, 6.5, 0]],
   tischlerei: [[63, 8, 19], [50, 3.5, -4]],
   fluss: [[38, 4.2, -50], [-80, 0, -73]],
+  neuegasse: [[-6, 11, 134], [-46, 2.5, 120]],
   nordufer: [[6, 3.4, -85], [-2, 7, -30]],
 };
+// Stationen der Messfahrt (?messen), in dieser Reihenfolge
+const TOUR = ['stadt', 'markt', 'tischlerei', 'fluss', 'neuegasse'];
 const [eye, target] = VIEWS[params.get('blick')] ?? VIEWS.start;
 const vector = (name, fallback) => params.get(name)?.split(',').map(Number) ?? fallback; // ?auge=x,y,z&ziel=x,y,z
 camera.position.set(...vector('auge', eye));
 controls.target.set(...vector('ziel', target));
 
 const dayNight = new DayNight(scene, renderer);
-dayNight.setTime(Number(params.get('zeit') ?? 6));
+dayNight.setTime(Number(startHour ?? 6));
 scene.add(createTerrain());
 const river = new River();
 scene.add(river.mesh);
@@ -152,8 +163,10 @@ function startGame(fresh) {
     stored = null;
   }
   game = (stored && Game.load(town.layout, stored)) || Game.create(town.layout);
-  if (params.has('zeit')) {
-    const target = Math.round(Number(params.get('zeit')) * TICKS_PER_HOUR) % TICKS_PER_DAY;
+  if (startHour !== null) {
+    const days = THREE.MathUtils.clamp(Math.floor(Number(params.get('tage')) || 0), 0, 365);
+    for (let i = 0; i < days * TICKS_PER_DAY; i++) game.tick();
+    const target = Math.round(Number(startHour) * TICKS_PER_HOUR) % TICKS_PER_DAY;
     for (let i = 0; i < TICKS_PER_DAY && game.state.tick % TICKS_PER_DAY !== target; i++) game.tick();
   }
   pending = 0;
@@ -366,10 +379,21 @@ Promise.all([createTown(scene), createAgents(scene)]).then(([createdTown, create
   loading(0, 'Das Spiel konnte nicht geladen werden. Bitte lade die Seite neu.');
 });
 
+let bench = null; // Messfahrt (?messen), beginnt, sobald die Stadt steht
 const timer = new THREE.Timer();
 renderer.setAnimationLoop((now) => {
   timer.update(now);
   const dt = Math.min(timer.getDelta(), 0.1);
+
+  if (bench) {
+    flight = null;
+    following = false;
+    bench.begin();
+    if (bench.done) {
+      window.coepenick.messung = bench.result;
+      bench = null;
+    }
+  }
 
   if (flight) {
     flight.t = Math.min(1, flight.t + dt / 1.3);
@@ -410,6 +434,7 @@ renderer.setAnimationLoop((now) => {
   river.update(dayNight.elapsed, dayNight);
 
   graphics.render();
+  bench?.end();
 
   // Der Ladebildschirm fällt erst, wenn die fertige Stadt wirklich gezeichnet ist
   if (game && loader && framesReady++ === 2) {
@@ -417,6 +442,15 @@ renderer.setAnimationLoop((now) => {
     loader.classList.add('fertig');
     document.body.dataset.shown = 'true';
     setTimeout(() => loader.remove(), 900);
+    if (measuring) {
+      const info = graphics.info();
+      bench = new Messfahrt(renderer, camera, controls, TOUR.map((name) => ({ name, eye: VIEWS[name][0], target: VIEWS[name][1] })), {
+        grafik: settings.grafik,
+        uhrzeit: Number(startHour),
+        tage: Number(params.get('tage')) || 0,
+        bild: { breite: info.width, hoehe: info.height, abtastung: info.samples, schattenkarte: info.shadow },
+      });
+    }
   }
 });
 

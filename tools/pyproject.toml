@@ -1,7 +1,7 @@
 [project]
 name = "coepenick-tools"
 version = "0.1.0"
-description = "Asset-Pipeline für Coepenick: Headless-Blender als MCP-Server"
+description = "Asset-Pipeline für Coepenick: Headless-Blender und ComfyUI als MCP-Server"
 requires-python = "==3.13.*"
 dependencies = [
     "bpy==5.3.0",
